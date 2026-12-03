@@ -73,7 +73,7 @@ Deferred work also includes building additional direct integrations for every re
 
 - A new teammate can explain the product and open either function without a technical walkthrough.
 - Both functions are useful individually and work together without forcing an order.
-- Users can recognize clear requirements, remaining questions, and worthwhile next steps without being forced through a lengthy interview.
+- Users can recognize clear requirements, remaining questions, and worthwhile next steps without being forced through a lengthy Grill session.
 - Acceptance criteria are editable, explicitly approved, saved without duplication, and recoverable with their versions.
 - Claims about existing work have real supporting sources. Gaps and uncertainty are visible.
 - Representative tests cover each function, their combined use, accessibility, permissions, failure/recovery, and measured AI responsiveness and spending.

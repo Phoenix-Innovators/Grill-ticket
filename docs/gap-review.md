@@ -45,7 +45,7 @@ These can block or significantly shape the first implementation. Work on indepen
 | ID | Question to answer | Suggested lead | Status | What closes the gap? |
 | --- | --- | --- | --- | --- |
 | G13 · Panel & results | How will the two functions and Context Lab's results appear inside Jira? | Brie + Kandis (Frontend) + Shannan (UX/UI) | Open | Agree on a simple panel flow or mockup. Tabs are proposed. Both functions stay available anytime. Backend reviews data needs before the design is locked for build. |
-| G14 · Conversation name | What should we call the current “interview”? | Brie + team | Open | Review the Discord poll and team input. The Product Lead records the chosen term. |
+| G14 · Conversation name | What should we call the current “interview”? | Brie + team | Agreed → verify | The term is **Grill session** (Product Lead, December 2026). Use it in app text, issues and docs. |
 | G15 · Ticket clarity | How does the AI know when it's helped enough without taking forever? | Brie + Gabba (AI Lead) | Agreed → verify | Define and test quick vs. deeper review, useful clarity signals, and how the user can stop, skip, revisit, or draft anytime. Let the number of questions follow the user’s needs. |
 | G07 · Missing information | What happens when a ticket or source doesn't answer everything? | Gabba + Kandis | Agreed → verify | Show honest gaps and partial suggestions. Test a missing-source example. |
 | G04 · Private vs. shared | Which drafts and answers stay private, and what exactly is shared on approval? | Brie + Dan + Michael | Agreed → verify | Verify that answers and drafts stay private and permitted ticket viewers can see the explicitly approved criteria. |
