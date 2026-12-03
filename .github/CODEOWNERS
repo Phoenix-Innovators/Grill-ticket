@@ -1,0 +1,25 @@
+# A pull request that changes a matching file requests a review from Security.
+
+# The last matching line wins. A path that does not exist yet is fine.
+
+# Changing this list also requires a Security review.
+
+/.github/CODEOWNERS @rubenaguilardev
+
+# Forge permissions: which Jira scopes the app gets, and which sites it may call.
+
+/manifest.yml @rubenaguilardev
+
+# Workflows that test and deploy the app, and the dependency-update config.
+
+/.github/workflows/ @rubenaguilardev
+/.github/dependabot.yml @rubenaguilardev
+
+# Access control, saved data, and the AI provider.
+
+# Update these folders if the app code is created somewhere else.
+
+/src/auth/ @rubenaguilardev
+/src/permissions/ @rubenaguilardev
+/src/storage/ @rubenaguilardev
+/src/ai/ @rubenaguilardev
