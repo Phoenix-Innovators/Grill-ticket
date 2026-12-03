@@ -1,0 +1,588 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Grill Lab AI response",
+  "description": "Shape checks only. See docs/ai-response-contracts.md for the checks the backend must also run.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "profile",
+    "type",
+    "statements",
+    "sources",
+    "payload"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1"
+    },
+    "profile": {
+      "enum": [
+        "clarification",
+        "technical_analysis",
+        "evidence_synthesis"
+      ]
+    },
+    "type": {
+      "enum": [
+        "question",
+        "follow_up",
+        "criteria_draft",
+        "guidance",
+        "evidence_summary"
+      ]
+    },
+    "statements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "text",
+          "kind",
+          "sourceIds"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "text": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "kind": {
+            "enum": [
+              "fact",
+              "conclusion",
+              "proposal",
+              "assumption",
+              "unknown"
+            ]
+          },
+          "sourceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "uniqueItems": true
+          }
+        },
+        "if": {
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "fact",
+                "conclusion"
+              ]
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "sourceIds": {
+              "minItems": 1
+            }
+          }
+        }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "excerpt": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      }
+    },
+    "payload": {
+      "type": "object"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "const": "question"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "profile": {
+            "const": "clarification"
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "clarity"
+            ],
+            "properties": {
+              "action": {
+                "enum": [
+                  "ask",
+                  "offer_draft"
+                ]
+              },
+              "question": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "why": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "clarity": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "area",
+                    "state"
+                  ],
+                  "properties": {
+                    "area": {
+                      "enum": [
+                        "goal",
+                        "behavior",
+                        "dependencies",
+                        "constraints",
+                        "definition_of_done"
+                      ]
+                    },
+                    "state": {
+                      "enum": [
+                        "clear",
+                        "needs_attention"
+                      ]
+                    }
+                  }
+                },
+                "minItems": 5,
+                "maxItems": 5,
+                "allOf": [
+                  {
+                    "contains": {
+                      "type": "object",
+                      "required": [
+                        "area"
+                      ],
+                      "properties": {
+                        "area": {
+                          "const": "goal"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "contains": {
+                      "type": "object",
+                      "required": [
+                        "area"
+                      ],
+                      "properties": {
+                        "area": {
+                          "const": "behavior"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "contains": {
+                      "type": "object",
+                      "required": [
+                        "area"
+                      ],
+                      "properties": {
+                        "area": {
+                          "const": "dependencies"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "contains": {
+                      "type": "object",
+                      "required": [
+                        "area"
+                      ],
+                      "properties": {
+                        "area": {
+                          "const": "constraints"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "contains": {
+                      "type": "object",
+                      "required": [
+                        "area"
+                      ],
+                      "properties": {
+                        "area": {
+                          "const": "definition_of_done"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "if": {
+              "required": [
+                "action"
+              ],
+              "properties": {
+                "action": {
+                  "const": "ask"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "question",
+                "why"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "const": "follow_up"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "profile": {
+            "const": "clarification"
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "reply"
+            ],
+            "properties": {
+              "reply": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "revisedQuestion": {
+                "type": "string",
+                "pattern": "\\S"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "const": "criteria_draft"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "profile": {
+            "const": "clarification"
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "criteria",
+              "openDecisions"
+            ],
+            "properties": {
+              "criteria": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "text",
+                    "sourceIds"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    },
+                    "text": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    },
+                    "sourceIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "\\S"
+                      },
+                      "uniqueItems": true
+                    }
+                  }
+                },
+                "minItems": 1
+              },
+              "openDecisions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "text"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    },
+                    "text": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "const": "guidance"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "profile": {
+            "const": "technical_analysis"
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "criteriaStatus",
+              "steps",
+              "codeExamples",
+              "verification"
+            ],
+            "properties": {
+              "criteriaStatus": {
+                "enum": [
+                  "approved",
+                  "not_approved"
+                ]
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "text",
+                    "kind",
+                    "sourceIds"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    },
+                    "kind": {
+                      "enum": [
+                        "fact",
+                        "conclusion",
+                        "proposal",
+                        "assumption",
+                        "unknown"
+                      ]
+                    },
+                    "sourceIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "\\S"
+                      },
+                      "uniqueItems": true
+                    }
+                  },
+                  "if": {
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "fact",
+                          "conclusion"
+                        ]
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "sourceIds": {
+                        "minItems": 1
+                      }
+                    }
+                  }
+                },
+                "minItems": 1
+              },
+              "codeExamples": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "language",
+                    "code",
+                    "note"
+                  ],
+                  "properties": {
+                    "language": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    },
+                    "code": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    },
+                    "note": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    }
+                  }
+                }
+              },
+              "verification": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "minItems": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "const": "evidence_summary"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "profile": {
+            "const": "evidence_synthesis"
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "summary",
+              "conflicts",
+              "gaps"
+            ],
+            "properties": {
+              "summary": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "conflicts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "text",
+                    "sourceIds"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    },
+                    "sourceIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "\\S"
+                      },
+                      "uniqueItems": true,
+                      "minItems": 2
+                    }
+                  }
+                }
+              },
+              "gaps": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "\\S"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
