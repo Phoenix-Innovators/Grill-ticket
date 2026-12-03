@@ -18,7 +18,7 @@ References: [Forge app connections](https://developer.atlassian.com/platform/for
 
 ## D02 — Keep private context separate from shared criteria
 
-Private documents, code, related tickets, and interview history must not automatically flow into shared criteria. Generate the shared draft from information suitable for the ticket's audience and answers the author deliberately chooses to share. Restricted comments need separate care, even when the ticket is visible.
+Private documents, code, related tickets, and Grill session history must not automatically flow into shared criteria. Generate the shared draft from information suitable for the ticket's audience and answers the author deliberately chooses to share. Restricted comments need separate care, even when the ticket is visible.
 
 Show ticket editors exactly what will be shared before explicit approval. Keep private answers and drafts visible only to their owner. The team still needs to agree which private source details are safe to share.
 
