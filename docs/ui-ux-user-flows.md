@@ -53,6 +53,7 @@ flowchart TD
 2. Progress shows counts, such as "2 answered · 1 skipped", never a percentage or "3 of 5".
 3. A "Clear / Needs attention" list covers goal, behavior, dependencies, constraints and definition of done.
 4. Skipping does not count as answering.
+5. Starting or continuing a Grill session needs edit access to the ticket. View-only access may be added later.
 
 ## 3. Review and approve criteria
 
