@@ -4,22 +4,20 @@
 
 # Changing this list also requires a Security review.
 
-/.github/CODEOWNERS @rubenaguilardev
+/.github/CODEOWNERS @Phoenix-Innovators/security
 
 # Forge permissions: which Jira scopes the app gets, and which sites it may call.
 
-/manifest.yml @rubenaguilardev
+/grill-lab/manifest.yml @Phoenix-Innovators/security
 
 # Workflows that test and deploy the app, and the dependency-update config.
 
-/.github/workflows/ @rubenaguilardev
-/.github/dependabot.yml @rubenaguilardev
+/.github/workflows/ @Phoenix-Innovators/security
+/.github/dependabot.yml @Phoenix-Innovators/security
 
-# Access control, saved data, and the AI provider.
+# Access control, saved data, and the AI provider, inside the Forge app in grill-lab/.
 
-# Update these folders if the app code is created somewhere else.
-
-/src/auth/ @rubenaguilardev
-/src/permissions/ @rubenaguilardev
-/src/storage/ @rubenaguilardev
-/src/ai/ @rubenaguilardev
+/grill-lab/src/auth/ @Phoenix-Innovators/security
+/grill-lab/src/permissions/ @Phoenix-Innovators/security
+/grill-lab/src/storage/ @Phoenix-Innovators/security
+/grill-lab/src/ai/ @Phoenix-Innovators/security
