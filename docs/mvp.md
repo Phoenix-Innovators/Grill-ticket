@@ -66,7 +66,7 @@ The relevant owners validate proposed safeguards, including limits on automatic 
 
 Run representative tickets covering Grill My Ticket alone, Context Lab alone, and both together. Include early drafting, incomplete requirements, related-work conflicts, restricted sources, edited approvals, resumed sessions, stale evidence, failures and retries, and keyboard and screen reader access.
 
-Verify that private content stays protected, saved approvals persist, factual claims cite real evidence, and users get useful guidance before completing an interview. Confirm that response times and AI spending fit the team’s agreed limits.
+Verify that private content stays protected, saved approvals persist, factual claims cite real evidence, and users get useful guidance before completing a Grill session. Confirm that response times and AI spending fit the team’s agreed limits.
 
 Keep the [release checks](acceptance-and-evidence.md) synchronized. Confirm the proposed ten-ticket pilot and model-evaluation counts with the team. Assign pilot tickets across standalone and combined flows.
 

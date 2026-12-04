@@ -13,7 +13,7 @@ Grill Lab helps the team turn unclear Jira tickets into clear requirements and u
 2. **Confirm the outcome and owner.** Agree on dependencies and two or three observable completion checks. Use the [team roster](docs/team-areas.md) to find the right role.
 3. **Plan and estimate the work.** The owner chooses the approach and writes the tasks. For a sub-issue, link it to its Epic in GitHub and estimate it separately. Use the [ticket standard](docs/mvp.md#owner-responsibilities-and-ticket-standard).
 4. **Run the relevant checks and attach evidence.** Record the app version, observed results, and evidence link in the issue. Keep credentials and private source content out of evidence.
-5. **Close the issue when the checks pass.** Finish any required review or merge, then update the docs if a decision or requirement changed. GitHub is where the team tracks work. Automation handles matching Jira records. [GitHub working guide](docs/Github-Jira-guide.md#everyday-workflow)
+5. **Close the issue when the checks pass.** Finish any required review or merge, then update the docs if a decision or requirement changed. GitHub is where the team tracks work.
 
 ## Reference code legend
 
