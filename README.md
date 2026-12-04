@@ -37,3 +37,6 @@ Use these codes to find the requirement, work package, decision, or check refere
 ## First milestone
 
 Start with **B01**. Prove the app can read a real ticket, Confluence page, and repository file, call AI, save and reload a result, and deny access to an unauthorized user. Backend leads the connection checks, the AI Lead checks AI behavior, and the storage assignee researches persistence. Use the results to agree on the shared interfaces in **B02**.
+
+## Forge app
+Setup, deploy and testing steps for the Grill Lab Forge app: see [grill-lab/README.md](grill-lab/README.md).
