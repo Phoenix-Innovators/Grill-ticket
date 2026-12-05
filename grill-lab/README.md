@@ -8,7 +8,7 @@ See [developer.atlassian.com/platform/forge](https://developer.atlassian.com/pla
 - Node.js and npm
 - Forge CLI: `npm install -g @forge/cli`. See [Set up Forge](https://developer.atlassian.com/platform/forge/getting-started/).
 - Contributor access to the **Grill Lab** app in the Atlassian developer console. Ask the app admin (Yodit) to add you using your Atlassian account email.
-- Development Jira site: `one-atlas-ufiq.atlassian.net`. The app is already installed there. To install it on another site, you need to be a site admin on that site.
+- Development Jira site: `one-atlas-ufiq.atlassian.net`. The shared `development` app is already installed there. To install it on another site, you need to be a site admin on that site.
 
 ## Setup
 ```
@@ -19,19 +19,22 @@ forge lint
 ```
 Log in with your own Atlassian API token. Never commit it.
 
-## Deploy to development
-```
-forge deploy
-forge install list
-```
-`forge install list` should show one-atlas-ufiq as **Up-to-date**.
+## Use your own environment
+Test in your own Forge development environment, so you don't overwrite anyone else's work. Name it after yourself; the commands below use `yourname`.
 
-Once the app is installed on a site, every new deploy shows up there automatically. Only run `forge install` when you're adding the app to a **new** site.
+One-time setup, from the `grill-lab` folder:
+```
+export PANEL_TITLE="Grill Lab - yourname"
+forge environments create -e yourname
+forge deploy -e yourname
+forge install -e yourname --product jira --site one-atlas-ufiq.atlassian.net
+```
+- If Forge already asked you to name a default development environment, you have one: use that name and skip `create`.
+- The install warns that you're putting a development app on a production site. That's expected for testing.
+- If the install is refused, ask the app admin (Yodit) for help.
+- Always include `-e`, so you know which environment you're changing.
 
-## Verify the panel
-Open a Jira issue (for example PI-26) and open the **Grill Lab** panel. You should see:
-- `Hello world!`: the frontend loaded
-- `Hello, world!`: the resolver replied. If the panel is stuck on `Loading...`, the resolver call failed.
+`PANEL_TITLE` puts your name in the ticket's app menu, so you can tell your panel from the shared one. The open panel's heading then shows your name twice ("Grill Lab - yourname - yourname") because Jira adds the environment name there. That's expected. Set it in the terminal before you deploy or tunnel to your own environment. Run `unset PANEL_TITLE` before deploying to `development`.
 
 ## Develop locally
 - Frontend: `src/frontend/index.jsx`
@@ -39,16 +42,51 @@ Open a Jira issue (for example PI-26) and open the **Grill Lab** panel. You shou
 
 Run a tunnel to send panel requests to your local code:
 ```
-forge tunnel
+export PANEL_TITLE="Grill Lab - yourname"
+forge tunnel -e yourname
 ```
-Open the panel in Jira. You'll see the request in your terminal. Press `Ctrl + C` to stop.
-Only one tunnel can run in an environment at a time.
+Press `Ctrl + C` to stop. Stop the tunnel before you switch branches or reinstall packages.
 
-Use `forge deploy` when you want your code changes to stick. A tunnel only runs while it's open.
+Use `forge deploy -e yourname` when you want your changes to stay after the tunnel closes. If you change the permissions in `manifest.yml`, deploy and then run the install command again with `--upgrade`.
+
+## Verify the panel
+Open a Jira issue (for example PI-26) and add **your** Grill Lab panel, not the shared one. You should see:
+- `Hello world!`: the frontend loaded
+- `Hello, world!`: the resolver replied. If the panel is stuck on `Loading...`, the resolver call failed.
+
+While tunneling, your terminal also shows the request. If it doesn't, you're probably looking at a different environment.
+
+## Test a pull request
+```
+gh pr checkout <number>
+npm ci
+forge lint
+export PANEL_TITLE="Grill Lab - yourname"
+forge deploy -e yourname
+forge tunnel -e yourname
+```
+Check the panel, then press `Ctrl + C`.
+
+## Shared development environment
+Proposed rules, to confirm with the app admin:
+- Deploy only code that's merged to `main`.
+- Tell the team before you deploy, because it replaces what's there.
+
+```
+git checkout main
+git pull
+npm ci
+unset PANEL_TITLE
+forge deploy -e development
+forge install list
+```
+`forge install list` should show `development` on one-atlas-ufiq as **Up-to-date**.
+
+All environments installed on the site read the same real Jira data, so take care once the app can change anything.
 
 ## Logs
-- Terminal: `forge logs`
-- Developer console: **Logs**, then set **Environment** to Development. Times are shown in UTC.
+- Terminal: `forge logs -e yourname`
+- Developer console: **Logs**, then set **Environment** to yours. Times are shown in UTC.
 
 ## Environment settings
 The starter app doesn't need any environment variables. Never commit `.env`, `*.pem` or `*.key` files. The root `.gitignore` already blocks them.
