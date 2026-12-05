@@ -5,7 +5,8 @@ modules:
       resolver:
         function: resolver
       render: native
-      title: Grill Lab
+      # Defaults to "Grill Lab". Set PANEL_TITLE to label a personal environment (see README).
+      title: ${PANEL_TITLE}
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
   function:
     - key: resolver
@@ -13,6 +14,10 @@ modules:
 resources:
   - key: main
     path: src/frontend/index.jsx
+environment:
+  variables:
+    - key: PANEL_TITLE
+      default: Grill Lab
 app:
   runtime:
     name: nodejs24.x
