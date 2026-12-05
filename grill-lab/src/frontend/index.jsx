@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import ForgeReconciler, { Text } from '@forge/react';
 import { invoke } from '@forge/bridge';
 
+this is not valid javascript
+
 const App = () => {
   const [data, setData] = useState(null);
   useEffect(() => {
