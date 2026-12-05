@@ -1,0 +1,188 @@
+erDiagram
+    GRILL_SESSIONS ||--o{ GRILL_SESSION_QUESTIONS : has
+    GRILL_SESSIONS ||--o{ CRITERIA_DRAFTS : produces
+    CRITERIA_DRAFTS ||--o{ CRITERIA_APPROVED_VERSIONS : approves_to
+    JOBS ||--o| GUIDANCE_RECORDS : creates
+    JOBS ||--o{ AI_SPENDING_LEDGER : charges
+
+    GRILL_SESSIONS {
+        uuid session_id PK
+        string site_id
+        string ticket_key
+        string owner_account_id
+        string status "active|paused|ended"
+        uuid current_question_id "logical ref: grill_session_questions"
+        json clarity_json
+        int version
+        datetime created_at
+        datetime updated_at
+        datetime last_activity_at
+        datetime expires_at
+        datetime deleted_at
+        string deleted_by
+        string delete_reason "user|expiry|admin|system"
+    }
+
+    GRILL_SESSION_QUESTIONS {
+        uuid question_id PK
+        uuid session_id "logical ref: grill_sessions"
+        int ordinal
+        text question_text
+        string state "unanswered|answered|skipped|revisited"
+        text answer_text
+        datetime answered_at
+        datetime skipped_at
+        int version
+        datetime created_at
+        datetime updated_at
+    }
+
+    CRITERIA_DRAFTS {
+        uuid draft_id PK
+        string site_id
+        string ticket_key
+        uuid session_id "logical ref: grill_sessions"
+        string owner_account_id
+        int version
+        json criteria_json
+        json open_decisions_json
+        json source_snapshot_json
+        datetime created_at
+        datetime updated_at
+        datetime expires_at
+        datetime deleted_at
+    }
+
+    CRITERIA_APPROVED_VERSIONS {
+        uuid approved_id PK
+        string site_id
+        string ticket_key
+        int version_num "monotonic per ticket"
+        uuid draft_id "logical ref: criteria_drafts"
+        int draft_version
+        json criteria_json_exact
+        json open_decisions_json
+        string author_account_id
+        uuid request_id "logical ref: request_receipts"
+        datetime approved_at
+        datetime created_at
+    }
+
+    GUIDANCE_RECORDS {
+        uuid guidance_id PK
+        string site_id
+        string ticket_key
+        string owner_account_id
+        int criteria_version_num "logical ref: approved version_num"
+        string criteria_status "none|draft|approved"
+        json response_json
+        json source_versions_json
+        string freshness "current|outdated|unknown"
+        uuid job_id "logical ref: jobs"
+        int version
+        datetime created_at
+        datetime updated_at
+        datetime expires_at
+        datetime deleted_at
+    }
+
+    SOURCE_RECORDS {
+        uuid source_record_id PK
+        string site_id
+        string ticket_key
+        string owner_account_id
+        string source_id
+        string source_type "jira_issue|confluence_page|repo_file|other"
+        string source_version_ref
+        string status "verified|missing|denied|stale|not_connected"
+        datetime last_checked_at
+        json metadata_json "non-restricted only"
+        datetime created_at
+        datetime updated_at
+        datetime deleted_at
+    }
+
+    JOBS {
+        uuid job_id PK
+        string site_id
+        string ticket_key
+        string owner_account_id
+        string type "session_start|next_question|draft|guidance|other"
+        string state "queued|running|succeeded|failed|unconfirmed"
+        uuid request_id "logical ref: request_receipts"
+        string idempotency_key
+        json input_ref_json
+        json result_ref_json
+        string error_code
+        string error_message_safe
+        int attempt_count
+        datetime started_at
+        datetime finished_at
+        int version
+        datetime created_at
+        datetime updated_at
+        datetime expires_at
+        datetime deleted_at
+    }
+
+    REQUEST_RECEIPTS {
+        uuid request_id PK
+        string site_id
+        string ticket_key
+        string owner_account_id
+        string operation
+        string target_type
+        string target_id
+        string request_hash
+        string status "in_progress|succeeded|failed"
+        json result_json
+        json error_json
+        datetime created_at
+        datetime completed_at
+        datetime expires_at
+    }
+
+    AI_SPENDING_LEDGER {
+        uuid spend_id PK
+        string site_id
+        string accounting_period
+        string ticket_key
+        uuid job_id "logical ref: jobs (nullable)"
+        uuid request_id "logical ref: request_receipts"
+        string provider
+        string model
+        decimal reserved_amount
+        decimal actual_amount
+        string currency_unit
+        string status "reserved|settled|released|unknown"
+        string settlement_key "unique idempotent settle"
+        datetime created_at
+        datetime settled_at
+        datetime retention_until
+    }
+
+    AI_BUDGET_PERIODS {
+        uuid budget_period_id PK
+        string site_id
+        string accounting_period
+        decimal limit_amount
+        decimal reserved_amount
+        decimal settled_amount
+        string currency_unit
+        int version
+        datetime created_at
+        datetime updated_at
+    }
+
+    DELETION_MARKERS {
+        uuid marker_id PK
+        string site_id
+        string ticket_key
+        string owner_account_id "nullable for ticket-scope"
+        string record_type
+        string record_id
+        string deletion_reason "user|expiry|admin|system"
+        string deleted_by
+        datetime deleted_at
+        datetime tombstone_expires_at
+    }
