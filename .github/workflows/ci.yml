@@ -35,6 +35,8 @@ jobs:
 
       - name: Validate the Forge manifest
         run: npx --yes @forge/cli@16 lint
+        env:
+          FORGE_DISABLE_ANALYTICS: true
 
       - name: Fail on critical vulnerabilities
         run: npm audit --audit-level=critical
