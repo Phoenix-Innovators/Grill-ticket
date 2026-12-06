@@ -1,0 +1,229 @@
+import React from 'react';
+import {
+  Box, Button, Heading, Inline, LoadingButton, Lozenge, SectionMessage, Spinner, Stack, Text,
+} from '@forge/react';
+import { QuestionCard } from './QuestionCard';
+import { SessionReview } from './SessionReview';
+import { useGrillSession } from './useGrillSession';
+
+// "Open" is a question that was asked and has no answer or skip yet, so the three counts never overlap.
+const progressText = (session) =>
+  [
+    `${session.answered.length} answered`,
+    `${session.skipped.length} skipped`,
+    `${session.question ? 1 : 0} open`,
+  ].join(' · ');
+
+const STATUS = {
+  active: { text: 'In progress', appearance: 'inprogress' },
+  paused: { text: 'Paused', appearance: 'default' },
+  complete: { text: 'Complete', appearance: 'success' },
+};
+
+// What to tell the user for errors where the backend's own message isn't enough.
+const ERROR_HELP = {
+  CONFLICT: 'This Grill session changed somewhere else. Load the latest, then send again. If the question has moved on, your text is kept under Revisit.',
+  SAVE_FAILED: 'Nothing was saved. Your text is still here, so you can try again.',
+  AI_FAILED: 'Your saved work is safe. You can try again.',
+  AI_UNCONFIRMED: "Your saved work is safe. We won't try again on our own. You can check whether the result arrived.",
+};
+
+const ErrorPanel = ({ error, isBusy, grill }) => {
+  const canRefresh = grill.session && ['CONFLICT', 'AI_UNCONFIRMED'].includes(error.code);
+  return (
+    <Box role="alert">
+      <Stack space="space.100">
+        <SectionMessage appearance={error.code === 'CONFLICT' ? 'warning' : 'error'} title={error.message}>
+          {ERROR_HELP[error.code] && <Text>{ERROR_HELP[error.code]}</Text>}
+        </SectionMessage>
+        {canRefresh && (
+          <Inline>
+            <Button isDisabled={isBusy} onClick={grill.refresh}>
+              {error.code === 'CONFLICT' ? 'Load latest' : 'Check again'}
+            </Button>
+          </Inline>
+        )}
+      </Stack>
+    </Box>
+  );
+};
+
+/**
+ * The whole Grill session: start, continue, question and complete states.
+ *
+ * @param {Function} call Sends one backend operation (mock or real)
+ * @param {Function} onDraftCriteria Opens criteria review, which is a separate screen
+ */
+export const GrillSession = ({ call, onDraftCriteria }) => {
+  const grill = useGrillSession(call);
+  const { phase, session, busy, error, notice, revisiting, activeQuestion } = grill;
+  const isBusy = Boolean(busy);
+
+  if (phase === 'loading') {
+    return (
+      <Inline space="space.100" alignBlock="center">
+        <Spinner size="small" label="Loading" />
+        <Text>Checking your access and saved work</Text>
+      </Inline>
+    );
+  }
+
+  if (phase === 'blocked') {
+    return (
+      <Stack space="space.150">
+        {error && <ErrorPanel error={error} isBusy={isBusy} grill={grill} />}
+        <Inline><Button onClick={grill.open}>Try again</Button></Inline>
+      </Stack>
+    );
+  }
+
+  if (!grill.canEdit) {
+    return (
+      <SectionMessage title="You need edit access">
+        <Text>Only people who can edit this ticket can start or continue a Grill session.</Text>
+      </SectionMessage>
+    );
+  }
+
+  const isComplete = session && session.status === 'complete';
+  const isContinue = session && !isComplete && !grill.entered;
+  const status = session && (isContinue ? STATUS.paused : STATUS[session.status]);
+
+  const draftButton = (appearance) => (
+    <Button appearance={appearance} isDisabled={isBusy} onClick={onDraftCriteria}>Draft criteria now</Button>
+  );
+  const endButton = (
+    <LoadingButton
+      appearance="subtle"
+      isLoading={Boolean(busy) && busy.action === 'end'}
+      isDisabled={isBusy}
+      onClick={grill.end}
+    >
+      End session
+    </LoadingButton>
+  );
+  const startButton = (label) => (
+    <LoadingButton
+      appearance="primary"
+      shouldFitContainer
+      isLoading={Boolean(busy) && busy.action === 'start'}
+      isDisabled={isBusy}
+      onClick={grill.start}
+    >
+      {label}
+    </LoadingButton>
+  );
+
+  const renderMain = () => {
+    if (!session) {
+      return (
+        <Stack space="space.150">
+          <Text>
+            Find gaps, question assumptions and draft clear acceptance criteria. Nothing runs until you start.
+          </Text>
+          {startButton('Start Grill session')}
+        </Stack>
+      );
+    }
+
+    if (activeQuestion && (revisiting || !isContinue)) {
+      const { id } = activeQuestion;
+      const savedAnswer = (revisiting && revisiting.previousAnswer) || '';
+      return (
+        <Stack space="space.150">
+          <QuestionCard
+            key={id}
+            question={activeQuestion}
+            isRevisit={Boolean(revisiting)}
+            initialAnswer={grill.drafts[id] === undefined ? savedAnswer : grill.drafts[id]}
+            reply={grill.replies[id]}
+            busy={busy}
+            onDraftChange={(text) => grill.setDraft(id, text)}
+            onAnswer={grill.answer}
+            onSkip={grill.skip}
+            onPause={grill.pause}
+            onCancelRevisit={grill.cancelRevisit}
+            onAskFollowUp={grill.askFollowUp}
+          />
+          <Inline space="space.100" shouldWrap>{draftButton('default')}{endButton}</Inline>
+        </Stack>
+      );
+    }
+
+    if (isComplete) {
+      const skippedCount = session.skipped.length;
+      return (
+        <Stack space="space.150">
+          <SectionMessage appearance="success" title="Grill session complete">
+            <Text>
+              {skippedCount === 0
+                ? 'There are no more questions. You can draft criteria from your answers.'
+                : `There are no more new questions. ${skippedCount} skipped ${skippedCount === 1 ? 'question is' : 'questions are'} still unresolved. You can revisit or draft criteria now.`}
+            </Text>
+          </SectionMessage>
+          <Inline space="space.100" shouldWrap>{draftButton('primary')}{endButton}</Inline>
+        </Stack>
+      );
+    }
+
+    if (isContinue) {
+      return (
+        <Stack space="space.150">
+          <Text>Your progress is saved. Continue where you left off.</Text>
+          {startButton('Continue Grill session')}
+          <Inline>{draftButton('default')}</Inline>
+        </Stack>
+      );
+    }
+
+    // Started, but there is no question to show, for example because the AI failed.
+    return (
+      <Stack space="space.150">
+        <Text>There is no question to show yet. Your earlier answers are saved.</Text>
+        {!(error && error.code === 'AI_UNCONFIRMED') && startButton('Get the next question')}
+        <Inline space="space.100" shouldWrap>{draftButton('default')}{endButton}</Inline>
+      </Stack>
+    );
+  };
+
+  return (
+    <Stack space="space.200">
+      <Stack space="space.050">
+        <Inline spread="space-between" alignBlock="center" space="space.100">
+          <Heading as="h2" size="medium">Clarify the work</Heading>
+          {status && <Lozenge appearance={status.appearance}>{status.text}</Lozenge>}
+        </Inline>
+        {session && <Text color="color.text.subtle">{progressText(session)}</Text>}
+      </Stack>
+
+      {/* Always on the page, so screen readers announce each change without moving focus. */}
+      <Box role="status">
+        {busy ? (
+          <Inline space="space.100" alignBlock="center">
+            <Spinner size="small" />
+            <Text>{busy.message}</Text>
+          </Inline>
+        ) : (
+          notice && <Text>{notice}</Text>
+        )}
+      </Box>
+
+      {error && <ErrorPanel error={error} isBusy={isBusy} grill={grill} />}
+
+      {/* Side by side when the panel is wide, stacked when it is narrow. */}
+      <Inline space="space.300" rowSpace="space.300" shouldWrap>
+        <Box xcss={{ width: '400px', maxWidth: '100%', flexGrow: 2 }}>{renderMain()}</Box>
+        {session && (
+          <Box xcss={{ width: '220px', maxWidth: '100%', flexGrow: 1 }}>
+            {/* A paused session has to be continued before a question can be revisited. */}
+            <SessionReview
+              session={session}
+              isBusy={isBusy}
+              onRevisit={isContinue ? undefined : grill.revisit}
+            />
+          </Box>
+        )}
+      </Inline>
+    </Stack>
+  );
+};
