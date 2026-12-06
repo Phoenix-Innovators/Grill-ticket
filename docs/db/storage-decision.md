@@ -29,11 +29,21 @@ Cross-cutting constraints: save user input before starting AI job; reject stale 
 
 ## Platform capability check (official Atlassian docs)
 
-Checked 2026-05-07 against Atlassian Forge docs.
+Sources (official Atlassian Forge docs; reverify before implementation):
+- [Forge SQL](https://developer.atlassian.com/platform/forge/storage-reference/sql/)
+- [Execute SQL operations](https://developer.atlassian.com/platform/forge/storage-reference/sql-api)
+- [SQL query policy](https://developer.atlassian.com/platform/forge/storage-reference/sql-query-policy)
+- [Manage database schemas](https://developer.atlassian.com/platform/forge/storage-reference/sql-api-schema)
+- [Custom Entity Store](https://developer.atlassian.com/platform/forge/storage-reference/entities)
+- [Storing data in custom entities](https://developer.atlassian.com/platform/forge/storage-reference/entities-api)
+- [Executing Custom Entity Store transactions](https://developer.atlassian.com/platform/forge/storage-reference/entities-transactions)
+- [KVS and Custom Entity Store limits](https://developer.atlassian.com/platform/forge/limits-kvs-ce)
+- [Key-Value Store](https://developer.atlassian.com/platform/forge/storage-reference/kvs)
+- [Storing unencrypted key-value pairs](https://developer.atlassian.com/platform/forge/storage-reference/kvs-api)
 
-### Forge SQL (confirmed)
+Capability notes below are based on those sources and must be reverified before implementation (do not treat this document as live platform verification).
 
-Source: [Forge SQL](https://developer.atlassian.com/platform/forge/storage-reference/sql/), [Execute SQL operations](https://developer.atlassian.com/platform/forge/storage-reference/sql-api), [SQL query policy](https://developer.atlassian.com/platform/forge/storage-reference/sql-query-policy), [Manage database schemas](https://developer.atlassian.com/platform/forge/storage-reference/sql-api-schema).
+### Forge SQL (confirmed in referenced docs)
 
 - Hosted MySQL/TiDB-based SQL per app installation; tenant/install scoped.
 - **No foreign keys / no cascade.** Joins allowed; referential integrity is app-enforced.
@@ -44,9 +54,7 @@ Source: [Forge SQL](https://developer.atlassian.com/platform/forge/storage-refer
 - Adding SQL to existing app requires manifest SQL module and major version upgrade/consent path.
 - No documented `BEGIN/COMMIT/ROLLBACK` multi-statement transaction API in Forge SQL SDK docs.
 
-### Custom Entity Store (confirmed)
-
-Source: [Custom Entity Store](https://developer.atlassian.com/platform/forge/storage-reference/entities), [Storing data in custom entities](https://developer.atlassian.com/platform/forge/storage-reference/entities-api), [Executing Custom Entity Store transactions](https://developer.atlassian.com/platform/forge/storage-reference/entities-transactions), [KVS and Custom Entity Store limits](https://developer.atlassian.com/platform/forge/limits-kvs-ce).
+### Custom Entity Store (confirmed in referenced docs)
 
 - Structured entities with typed attributes and indexes; install scoped; `storage:app` scope.
 - Transactions (`kvs.transact()`): multiple conditional operations committed if all conditions met, rolled back together.
@@ -54,9 +62,7 @@ Source: [Custom Entity Store](https://developer.atlassian.com/platform/forge/sto
 - Entity limits: 20 entities/app, 7 indexes/entity, 50 attributes/entity, 240 KiB value, 500-char key, index/schema evolution constraints (no backport; index delete restrictions after staging/prod).
 - Good for conditional atomic key operations; less natural for relational history/queries.
 
-### KVS (confirmed)
-
-Source: [Key-Value Store](https://developer.atlassian.com/platform/forge/storage-reference/kvs), [Storing unencrypted key-value pairs](https://developer.atlassian.com/platform/forge/storage-reference/kvs-api).
+### KVS (confirmed in referenced docs)
 
 - Simple key/value storage with query/batch/TTL/transactions (KVS tx model).
 - Same install scoping and key/value size constraints as storage platform.
@@ -98,7 +104,7 @@ Forge SQL operations are single statements; there is no documented multi-stateme
 
 | Risk | Mechanism | Recovery |
 | --- | --- | --- |
-| Save succeeded, job enqueue failed | Save input first; create job as `pending_enqueue`/`queued` in SQL; enqueue after DB write | Reconciler retries enqueue for pending jobs; idempotency key prevents duplicates |
+| Save succeeded, job enqueue failed/uncertain | Save user input first; create/persist job row as `queued` (contract state) before or around enqueue attempt; record enqueue outcome in logs/metadata as implementation detail | Reconciler idempotently re-enqueues `queued` jobs whose enqueue outcome is uncertain, using `idempotency_key` and skipping running/terminal jobs |
 | Duplicate async delivery | Unique `idempotency_key`; job claim `queued->running` with version check | Second delivery sees non-queued/claimed state and exits |
 | Request retried by client | `request_receipts.request_id` PK stores first result | Same request+same hash => return stored result; same request+different hash => proposed reject as `INVALID_INPUT` (pending Backend approval) |
 | Budget reserved but ledger write/settle incomplete | Single-statement conditional reserve; ledger row with unique `settlement_key`; statuses `reserved/settled/released/unknown` | Reconciliation job compares budget/ledger; idempotent settle/release |

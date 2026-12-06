@@ -92,10 +92,11 @@ Stores question/answer/skip history for a session.
 | session_id | uuid | yes | - | logical FK/index | Parent session. |
 | ordinal | int | yes | - | unique per session | Display/order; immutable after create. |
 | question_text | text | yes | - | | AI/user-visible question. |
+| why_text | text | no | null | | AI-provided reason for asking the question (`payload.why`); owner-private; persists across reload/resume. Required by application validation for AI-generated `ask` questions (nullable only for non-ask/system rows, if any). |
 | state | enum string | yes | `unanswered` | | `unanswered`, `answered`, `skipped`, `revisited`. |
 | answer_text | text | no | null | | Owner answer; private. |
-| answer_updated_at | datetime | no | null | | Set on answer/revisit submit. |
-| skipped_at | datetime | no | null | | Set on skip. |
+| answer_updated_at | datetime | no | null | | UTC timestamp of the most recent saved answer submission or revisit; nullable until answered. |
+| skipped_at | datetime | no | null | | Set on skip; kept separate from answer timestamps. |
 | version | int | yes | 1 | optimistic lock | Prevents stale answer/skip/revisit overwrite. |
 | created_at | datetime | yes | now | | |
 | updated_at | datetime | yes | now | | |
@@ -105,6 +106,8 @@ Constraints/indexes:
 - `UNIQUE uq_session_question(session_id, question_id)`.
 - `UNIQUE uq_session_ordinal(session_id, ordinal)`.
 - `INDEX idx_questions_session_state(session_id, state, ordinal)`.
+
+Note: `why_text` stores the AI `question` payload explanation and must survive reload/resume; `docs/backend-interfaces.md` may need a separate follow-up to expose it in question read responses (out of scope for DB-01 docs).
 
 ### 3) `criteria_drafts`
 
@@ -371,7 +374,9 @@ Constraints/indexes:
 
 ### Job execution
 - Save user input first (session/draft state) and commit that SQL statement before creating/queueing job.
+- Job states match backend contract: `queued`, `running`, `succeeded`, `failed`, `unconfirmed`.
 - Job claim is conditional: only `queued` -> `running` with version check increments `attempt_count`.
+- If DB save succeeds but enqueue outcome is uncertain, keep the job as `queued` and have a reconciler idempotently re-enqueue it (using `idempotency_key`) after confirming it is not already running/terminal; do not add a new state.
 - Worker order: load job -> check deletion marker -> recheck auth/limits -> call AI (if allowed) -> validate -> persist result -> finalize receipt.
 - `AI_UNCONFIRMED` is terminal for auto-retry; manual/user-initiated retry requires a new request ID/policy decision.
 

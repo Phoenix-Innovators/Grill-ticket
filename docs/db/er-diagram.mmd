@@ -28,9 +28,10 @@ erDiagram
         uuid session_id "logical ref: grill_sessions"
         int ordinal
         text question_text
+        text why_text "AI reason for ask; owner-private"
         string state "unanswered|answered|skipped|revisited"
         text answer_text
-        datetime answered_at
+        datetime answer_updated_at "latest answer submit/revisit; nullable"
         datetime skipped_at
         int version
         datetime created_at
