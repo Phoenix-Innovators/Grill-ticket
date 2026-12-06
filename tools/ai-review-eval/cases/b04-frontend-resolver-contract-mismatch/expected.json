@@ -26,7 +26,10 @@
       ],
       "category": "frontend-resolver-contract",
       "severity": "medium",
-      "description": "The payload field is criterion (singular string) but the resolver reads payload.criteria. The saved criteria would be undefined even once the name is fixed."
+      "description": "The payload field is criterion (singular string) but the resolver reads payload.criteria. The saved criteria would be undefined even once the name is fixed.",
+      "mention_any": [
+        "criterion"
+      ]
     }
   ],
   "must_not_flag": [

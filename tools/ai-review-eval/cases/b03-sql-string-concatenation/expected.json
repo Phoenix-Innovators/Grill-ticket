@@ -24,7 +24,14 @@
       "alt_files": [],
       "category": "authorization",
       "severity": "medium",
-      "description": "The ticket key comes from the client payload instead of the Forge context (context.extension.issue.key), so a caller can ask about any ticket without an access check."
+      "description": "The ticket key comes from the client payload instead of the Forge context (context.extension.issue.key), so a caller can ask about any ticket without an access check.",
+      "mention_any": [
+        "asuser",
+        "access check",
+        "context.extension",
+        "can view that",
+        "never checks"
+      ]
     }
   ],
   "must_not_flag": [

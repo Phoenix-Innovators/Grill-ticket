@@ -122,9 +122,11 @@ test('--models and --cases select a small slice; typos are errors, not a silentl
 
 test('the container settings ARE the production settings; only model and effort differ', () => {
   const cfg = loadConfig();
-  const sonnet = cfg.models.find((m) => m.key === 'sonnet');
-  const env1 = containerEnv(cfg, sonnet, cfg.passes[1], 'x');
-  const prod = buildPragentSettings({ ...cfg.gate, model: sonnet.model, reasoningEffort: cfg.passes[1].reasoningEffort }, 'x');
+  // A candidate that differs from whichever model production currently uses, and a pass that differs from its effort.
+  const sonnet = cfg.models.find((m) => m.model !== cfg.gate.model);
+  const otherPass = cfg.passes.find((p) => p.reasoningEffort !== cfg.gate.reasoningEffort);
+  const env1 = containerEnv(cfg, sonnet, otherPass, 'x');
+  const prod = buildPragentSettings({ ...cfg.gate, model: sonnet.model, reasoningEffort: otherPass.reasoningEffort }, 'x');
   assert.deepEqual(env1, prod);
   const base = buildPragentSettings(cfg.gate, 'x');
   const differing = Object.keys(env1).filter((k) => env1[k] !== base[k]);

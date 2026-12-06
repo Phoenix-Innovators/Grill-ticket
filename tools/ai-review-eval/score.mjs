@@ -134,12 +134,24 @@ export function matchFindings(normReview, expected) {
   const caught = [];
   const missed = [];
   // Prefer strong matches (file + line) first, then file + keyword.
+  // A bug with `mention_any` is only caught when the review's own words say it (any one of those phrases),
+  // wherever it sits: in its own finding or inside another finding. File and line closeness is not enough, and
+  // a loose category keyword is not enough. This stops "near the right file" from earning credit for a bug
+  // the review never described, and it credits a bug that was described inside a combined finding.
+  const byMention = (bug) => Array.isArray(bug.mention_any) && bug.mention_any.length > 0;
   const order = (strong) => expected.bugs.forEach((bug) => {
+    if (byMention(bug)) return;
     if (caught.some((c) => c.bug.id === bug.id)) return;
     const hit = findings.find((f) => !used.has(f.i) && fileOk(f, bug) && (strong ? lineNear(f, bug) : keywordOk(f, bug)));
     if (hit) { used.add(hit.i); caught.push({ bug, finding: hit, by: strong ? 'line' : 'keyword' }); }
   });
   order(true); order(false);
+  for (const bug of expected.bugs.filter(byMention)) {
+    const words = bug.mention_any.map((w) => String(w).toLowerCase());
+    const hit = findings.find((f) => words.some((w) => textOf(f).includes(w)))
+      ?? (normReview.security && words.some((w) => String(normReview.security).toLowerCase().includes(w)) ? findings[0] ?? { file: '', line_start: NaN, header: '(security answer)', content: '', i: -1 } : null);
+    if (hit) { if (hit.i >= 0) used.add(hit.i); caught.push({ bug, finding: hit, by: 'mention' }); }
+  }
   for (const bug of expected.bugs) if (!caught.some((c) => c.bug.id === bug.id)) missed.push(bug);
   const rest = findings.filter((f) => !used.has(f.i));
   const acceptable = rest.filter((f) => isAcceptable(f, expected.acceptable_findings));

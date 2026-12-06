@@ -78,25 +78,31 @@ Prices are per million tokens, read from OpenRouter on 2026-12-06. Each model is
 
 For scale: a $5 key pays for roughly 40 Sonnet reviews, or hundreds of DeepSeek or GLM reviews.
 
-**Result of the first full run (2026-12-06, 16 cases, one run each):** all three models behaved the same at the gate. Every planted-bug case was blocked, every clean case passed, and no output was unreadable. They differ in how many of the individual planted bugs they found, in cost, and in speed.
+**Result of the first full run (2026-12-06, 16 cases, one run each, re-checked by hand against the raw review text):** all three models behaved the same at the gate. Every planted-bug case was blocked, every clean case passed, and no output was unreadable. They differ in how many of the individual planted bugs they found, in cost and in speed.
 
 | | DeepSeek V4.1 Flash | GLM 5.3 Flash | Claude Sonnet 5.5 |
 | --- | --- | --- | --- |
-| Planted bugs found | 9 of 12 | 11 of 12 | 11 of 12 |
+| Planted bugs found | 10 of 12 | 10 of 12 | **11 of 12** |
+| Found the missing access check (authorization) | no | no | **yes** |
 | Cost of 15 reviews | $0.058 | $0.041 | $0.236 |
 | Median / slowest review | 17 s / 71 s | 29 s / 126 s | 15 s / 24 s |
 
-Per-case detail, what each model missed, and what the run confirmed are in `tools/ai-review-eval/RESULTS.md`.
+Per-case detail, what each model missed, and what the run confirmed are in `tools/ai-review-eval/RESULTS.md`. An earlier version of these numbers was wrong in both directions because of a scoring fault. It was caught by reading the raw text and is fixed.
 
-**Starting model: GLM 5.3 Flash.** It follows the rule below: the cheapest model that found nearly all the planted bugs with no false alarms. DeepSeek missed three, including a frontend-to-backend contract mismatch and a missing Forge permission, which are things we care about. Sonnet found as many as GLM, was faster and steadier, and flagged two more real weaknesses, but cost about six times as much.
+**Starting model: Claude Sonnet 5.5.** Three reasons:
+- **It is the only model that flagged the missing access check.** Authorization is the main thing this reviewer must catch. DeepSeek and GLM described the same client-supplied ticket key only as an injection route.
+- **It is the fastest and steadiest.** Its slowest review took 24 seconds. GLM's took 126 seconds, close to the 120-second limit on one model call, and a review that times out ends as Error and blocks the merge until it is re-run.
+- **Its cost is predictable.** It is a fixed price per token, with few output tokens. Reviews of small changes cost about 1 to 2 cents, and the one larger real pull request cost 3.7 cents. A $5 key buys about 130 reviews of that larger size. The cheap models were 4 to 6 times cheaper here, but their price depends on which provider OpenRouter picks, and could have been anywhere from 1.5 to 27 times cheaper.
 
-**One risk with GLM: speed.** Its slowest reviews took 109 to 126 seconds, close to the 120-second limit on one model call. A review that times out ends as Error and blocks the merge until it is re-run. Watch this in the trial week. Switching to Sonnet is a one-line change in `config.json`, and at roughly 1 to 4 cents a review it is still cheap.
+That is dearer than the cheap models, but still cents per review. If cost matters more later, the cheap models can review ordinary changes while Sonnet reviews pull requests that touch sensitive files. That is deliberately left out of the first version. Switching models is a one-line change in `config.json`.
 
 This is one run per case, so treat it as a first read. The deciding rule:
 
 1. Reject any model whose output is unreadable or incomplete in more than a few runs. (None were.)
 2. Among the rest, take the cheapest model that catches nearly all the seeded security and permission bugs and raises at most a couple of false alarms.
-3. If a cheap model misses security or permission bugs that Sonnet catches, use Sonnet only for pull requests that touch sensitive files and the cheaper model for the rest.
+3. If a cheap model misses security or permission bugs that Sonnet catches, use Sonnet. (That happened: the access check.)
+
+All three missed one planted bug: the manifest has no permission for the new external call. The reviewer is a filter, not a replacement for the Security team's review of manifest changes, which CODEOWNERS still requires.
 
 ## The evaluation
 

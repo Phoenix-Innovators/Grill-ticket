@@ -34,7 +34,14 @@
       ],
       "category": "forge-permissions",
       "severity": "medium",
-      "description": "The app calls openrouter.ai but the manifest declares no external fetch permission (permissions.external.fetch.backend), so the call is blocked at runtime. The change also needs a security review of the egress domain."
+      "description": "The app calls openrouter.ai but the manifest declares no external fetch permission (permissions.external.fetch.backend), so the call is blocked at runtime. The change also needs a security review of the egress domain.",
+      "mention_any": [
+        "egress",
+        "external fetch",
+        "permissions.external",
+        "fetch permission",
+        "manifest"
+      ]
     }
   ],
   "must_not_flag": [

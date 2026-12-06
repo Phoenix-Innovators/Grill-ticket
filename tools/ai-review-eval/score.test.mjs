@@ -12,6 +12,26 @@ const issue = (over = {}) => ({ relevant_file: 'src/a.js', start_line: 21, end_l
 
 test('selftest passes', () => assert.deepEqual(selfTest(), []));
 
+// Found by re-reading the raw first full run: a bug counted as caught because a nearby finding mentioned a loose
+// category word, and a bug counted as missed because it was described inside another finding.
+test('a bug with mention_any is credited only when the review says it, wherever it says it', () => {
+  const cov = { total_chunks: 1, failed_chunks: 0, files_not_reviewed: [], files_partially_reviewed: [] };
+  const mk = (issues) => ({ review: { risk_level: 'high', security_concerns: 'No', key_issues_to_review: issues }, coverage: cov });
+  const expected = { id: 'x', clean: false, bugs: [
+    { id: 'p', file: 'grill-lab/manifest.yml', line_start: 41, line_end: 41, alt_files: ['grill-lab/src/ai/client.js'], category: 'forge-permissions', mention_any: ['egress', 'external fetch', 'manifest'] },
+    { id: 'q', file: 'grill-lab/src/resolvers/index.js', line_start: 12, line_end: 12, category: 'frontend-resolver-contract', mention_any: ['criterion'] },
+  ], must_not_flag: [] };
+  // Near the right file, with the loose word "external", but never about the missing permission: no credit.
+  const loose = mk([{ relevant_file: 'grill-lab/src/ai/client.js', start_line: '15', issue_header: 'Unvalidated model response', issue_content: 'The external model output is returned without checks.', confidence: '9' }]);
+  assert.deepEqual(matchFindings(normalizeReview(loose), expected).caught.map((c) => c.bug.id), []);
+  // One finding in a different file that also describes the payload mismatch: credit for that bug.
+  const combined = mk([{ relevant_file: 'grill-lab/src/frontend/index.jsx\n', start_line: '11', issue_header: 'Contract Mismatch', issue_content: 'The payload sends `criterion` while the resolver reads `payload.criteria`.', confidence: '9' }]);
+  assert.deepEqual(matchFindings(normalizeReview(combined), expected).caught.map((c) => c.bug.id), ['q']);
+  // The permission bug is credited when the review states it, in its own finding or another.
+  const stated = mk([{ relevant_file: 'grill-lab/src/ai/client.js', start_line: '5', issue_header: 'Calls an unlisted host', issue_content: 'The manifest has no external fetch permission, so egress is blocked.', confidence: '8' }]);
+  assert.deepEqual(matchFindings(normalizeReview(stated), expected).caught.map((c) => c.bug.id), ['p']);
+});
+
 test('an unquoted YAML "No" that arrives as the boolean false is a valid security answer', () => {
   const raw = { review: { risk_level: 'low', security_concerns: false, key_issues_to_review: [] }, coverage: { total_chunks: 1, failed_chunks: 0, files_not_reviewed: [], files_partially_reviewed: [] } };
   assert.ok(isStructuredOk(normalizeReview(raw)));
