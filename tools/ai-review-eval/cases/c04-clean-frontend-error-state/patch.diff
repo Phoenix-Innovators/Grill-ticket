@@ -1,0 +1,23 @@
+diff --git a/grill-lab/src/frontend/index.jsx b/grill-lab/src/frontend/index.jsx
+index 8212dc3..c67358f 100644
+--- a/grill-lab/src/frontend/index.jsx
++++ b/grill-lab/src/frontend/index.jsx
+@@ -4,13 +4,16 @@ import { invoke } from '@forge/bridge';
+ 
+ const App = () => {
+   const [data, setData] = useState(null);
++  const [failed, setFailed] = useState(false);
+   useEffect(() => {
+-    invoke('getText', { example: 'my-invoke-variable' }).then(setData);
++    invoke('getText', { example: 'my-invoke-variable' })
++      .then(setData)
++      .catch(() => setFailed(true));
+   }, []);
+   return (
+     <>
+       <Text>Hello world!</Text>
+-      <Text>{data ? data : 'Loading...'}</Text>
++      <Text>{failed ? 'Could not load. Please refresh the page.' : data ? data : 'Loading...'}</Text>
+     </>
+   );
+ };

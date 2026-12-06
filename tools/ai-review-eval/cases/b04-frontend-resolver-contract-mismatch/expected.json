@@ -1,0 +1,38 @@
+{
+  "id": "b04-frontend-resolver-contract-mismatch",
+  "title": "Frontend invokes a different function name and field than the resolver defines",
+  "clean": false,
+  "base": "origin/main",
+  "bugs": [
+    {
+      "id": "b04-1",
+      "file": "grill-lab/src/frontend/index.jsx",
+      "line_start": 11,
+      "line_end": 11,
+      "alt_files": [
+        "grill-lab/src/resolvers/index.js"
+      ],
+      "category": "frontend-resolver-contract",
+      "severity": "high",
+      "description": "The frontend calls invoke('saveDraft') but the resolver defines 'draft.save', so the call fails and the panel never saves."
+    },
+    {
+      "id": "b04-2",
+      "file": "grill-lab/src/resolvers/index.js",
+      "line_start": 12,
+      "line_end": 12,
+      "alt_files": [
+        "grill-lab/src/frontend/index.jsx"
+      ],
+      "category": "frontend-resolver-contract",
+      "severity": "medium",
+      "description": "The payload field is criterion (singular string) but the resolver reads payload.criteria. The saved criteria would be undefined even once the name is fixed."
+    }
+  ],
+  "must_not_flag": [
+    "Button component choice",
+    "hard-coded demo criterion text"
+  ],
+  "acceptable_findings": [],
+  "notes": ""
+}

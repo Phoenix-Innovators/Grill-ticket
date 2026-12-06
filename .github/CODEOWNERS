@@ -21,3 +21,11 @@
 /grill-lab/src/permissions/ @Phoenix-Innovators/security
 /grill-lab/src/storage/ @Phoenix-Innovators/security
 /grill-lab/src/ai/ @Phoenix-Innovators/security
+
+# The AI review: its gate, settings and instructions decide what may merge, so changing
+# them needs Security. The evaluation harness and its docs are covered for the same reason.
+
+/.github/ai-review/ @Phoenix-Innovators/security
+/tools/ai-review-eval/ @Phoenix-Innovators/security
+/docs/ai-review.md @Phoenix-Innovators/security
+AGENTS.md @Phoenix-Innovators/security

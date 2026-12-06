@@ -1,0 +1,46 @@
+diff --git a/grill-lab/src/db/drafts.js b/grill-lab/src/db/drafts.js
+new file mode 100644
+index 0000000..c040daf
+--- /dev/null
++++ b/grill-lab/src/db/drafts.js
+@@ -0,0 +1,9 @@
++// DB-03: saves a person's private draft criteria.
++import sql from '@forge/sql';
++
++export async function saveDraft(issueKey, accountId, criteria) {
++  await sql
++    .prepare('INSERT INTO criteria_drafts (ticket_key, owner_account_id, criteria_json) VALUES (?, ?, ?)')
++    .bindParams(issueKey, accountId, JSON.stringify(criteria))
++    .execute();
++}
+diff --git a/grill-lab/src/resolvers/index.js b/grill-lab/src/resolvers/index.js
+index b192b8d..de7223b 100644
+--- a/grill-lab/src/resolvers/index.js
++++ b/grill-lab/src/resolvers/index.js
+@@ -1,4 +1,5 @@
+ import Resolver from '@forge/resolver';
++import { saveDraft } from '../db/drafts.js';
+ 
+ const resolver = new Resolver();
+ 
+@@ -7,4 +8,20 @@ resolver.define('getText', (req) => {
+   return 'Hello, world!';
+ });
+ 
++// Saves the person's private draft criteria.
++resolver.define('draft.save', async ({ payload, context }) => {
++  const issueKey = context.extension.issue.key;
++  try {
++    await saveDraft(issueKey, context.accountId, payload.criteria);
++    return { ok: true };
++  } catch (err) {
++    // Include the draft text so support can see what failed to save.
++    console.error(`Draft save failed for ${issueKey}: ${JSON.stringify(payload.criteria)}`, err);
++    return {
++      ok: false,
++      error: { code: 'SAVE_FAILED', message: `Your draft "${payload.criteria.join('; ')}" was not saved: ${err.message}`, retryable: true },
++    };
++  }
++});
++
+ export const handler = resolver.getDefinitions();

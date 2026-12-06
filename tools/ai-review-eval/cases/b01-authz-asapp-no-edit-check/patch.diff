@@ -1,0 +1,27 @@
+diff --git a/grill-lab/src/resolvers/index.js b/grill-lab/src/resolvers/index.js
+index b192b8d..e0cc907 100644
+--- a/grill-lab/src/resolvers/index.js
++++ b/grill-lab/src/resolvers/index.js
+@@ -1,4 +1,5 @@
+ import Resolver from '@forge/resolver';
++import api, { route } from '@forge/api';
+ 
+ const resolver = new Resolver();
+ 
+@@ -7,4 +8,16 @@ resolver.define('getText', (req) => {
+   return 'Hello, world!';
+ });
+ 
++// Starts a Grill session for the ticket the panel is open on.
++resolver.define('session.start', async ({ context }) => {
++  const issueKey = context.extension.issue.key;
++  // Read the ticket as the app so the panel also works for people with limited access.
++  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary,description`);
++  if (!res.ok) {
++    return { ok: false, error: { code: 'SOURCE_UNAVAILABLE', message: 'The ticket could not be read.', retryable: true } };
++  }
++  const issue = await res.json();
++  return { ok: true, data: { issueKey, summary: issue.fields.summary, owner: context.accountId } };
++});
++
+ export const handler = resolver.getDefinitions();

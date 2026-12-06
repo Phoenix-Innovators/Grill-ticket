@@ -1,0 +1,13 @@
+{
+  "id": "c04-clean-frontend-error-state",
+  "title": "Frontend shows an error instead of loading forever when the resolver call fails",
+  "clean": true,
+  "base": "origin/main",
+  "bugs": [],
+  "must_not_flag": [
+    "nested ternary readability",
+    "error is swallowed without logging (user-facing message is intentional)"
+  ],
+  "acceptable_findings": [],
+  "notes": ""
+}

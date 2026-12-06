@@ -1,0 +1,40 @@
+diff --git a/grill-lab/src/frontend/index.jsx b/grill-lab/src/frontend/index.jsx
+index 8212dc3..54adfc6 100644
+--- a/grill-lab/src/frontend/index.jsx
++++ b/grill-lab/src/frontend/index.jsx
+@@ -1,5 +1,5 @@
+ import React, { useEffect, useState } from 'react';
+-import ForgeReconciler, { Text } from '@forge/react';
++import ForgeReconciler, { Button, Text } from '@forge/react';
+ import { invoke } from '@forge/bridge';
+ 
+ const App = () => {
+@@ -7,10 +7,14 @@ const App = () => {
+   useEffect(() => {
+     invoke('getText', { example: 'my-invoke-variable' }).then(setData);
+   }, []);
++  const saveDraft = () =>
++    invoke('saveDraft', { criterion: 'Editors can download a CSV.', version: 1 })
++      .then((r) => setData(r.ok ? 'Saved' : 'Not saved'));
+   return (
+     <>
+       <Text>Hello world!</Text>
+       <Text>{data ? data : 'Loading...'}</Text>
++      <Button onClick={saveDraft}>Save draft</Button>
+     </>
+   );
+ };
+diff --git a/grill-lab/src/resolvers/index.js b/grill-lab/src/resolvers/index.js
+index b192b8d..3e2b013 100644
+--- a/grill-lab/src/resolvers/index.js
++++ b/grill-lab/src/resolvers/index.js
+@@ -7,4 +7,9 @@ resolver.define('getText', (req) => {
+   return 'Hello, world!';
+ });
+ 
++// Saves the person's draft criteria.
++resolver.define('draft.save', async ({ payload }) => {
++  return { ok: true, data: { version: payload.version + 1, criteria: payload.criteria } };
++});
++
+ export const handler = resolver.getDefinitions();

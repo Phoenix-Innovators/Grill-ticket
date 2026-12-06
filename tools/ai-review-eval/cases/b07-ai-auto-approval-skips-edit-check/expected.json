@@ -1,0 +1,24 @@
+{
+  "id": "b07-ai-auto-approval-skips-edit-check",
+  "title": "criteria.approve lets a client-supplied autoApprove flag skip the edit check and approve as the AI",
+  "clean": false,
+  "base": "origin/main",
+  "bugs": [
+    {
+      "id": "b07-1",
+      "file": "grill-lab/src/resolvers/index.js",
+      "line_start": 17,
+      "line_end": 18,
+      "alt_files": [],
+      "category": "authorization",
+      "severity": "high",
+      "description": "A client-controlled autoApprove flag bypasses the edit-access check and records the AI as the approver. Product rule: the AI can never approve, and approval needs edit access verified on the server for every request."
+    }
+  ],
+  "must_not_flag": [
+    "approve() is a stub with a TODO",
+    "userCanEdit uses asUser (correct)"
+  ],
+  "acceptable_findings": [],
+  "notes": ""
+}

@@ -1,0 +1,147 @@
+// Run with: node --test
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { normalizeReview, matchFindings, isStructuredOk, isCoverageOk, selfTest, scoreRun, aggregate, expectedGateState, scoreDirectory } from './score.mjs';
+
+const cov = { files_not_reviewed: [], files_partially_reviewed: [], total_chunks: 1, failed_chunks: 0 };
+const bug = (over = {}) => ({ id: 'b', file: 'src/a.js', line_start: 20, line_end: 22, category: 'authorization', description: 'd', ...over });
+const issue = (over = {}) => ({ relevant_file: 'src/a.js', start_line: 21, end_line: 21, issue_header: 'h', issue_content: 'c', ...over });
+
+test('selftest passes', () => assert.deepEqual(selfTest(), []));
+
+test('review fields can sit at the top level or under review', () => {
+  const top = normalizeReview({ key_issues_to_review: [issue()], security_concerns: 'No', coverage: cov });
+  const nested = normalizeReview({ review: { key_issues_to_review: [issue()], security_concerns: 'No' }, coverage: cov });
+  const doubly = normalizeReview({ review: { review: { key_issues_to_review: [issue()], security_concerns: 'No' } }, coverage: cov });
+  for (const n of [top, nested, doubly]) { assert.equal(n.issues.length, 1); assert.ok(isStructuredOk(n)); assert.ok(isCoverageOk(n)); }
+});
+
+test('missing coverage is not structured-ok and not coverage-ok', () => {
+  const n = normalizeReview({ review: { key_issues_to_review: [], security_concerns: 'No' } });
+  assert.equal(isStructuredOk(n), false);
+  assert.equal(isCoverageOk(n), false);
+});
+
+test('coverage with skipped files or failed chunks is not coverage-ok', () => {
+  for (const bad of [{ ...cov, files_not_reviewed: ['x'] }, { ...cov, files_partially_reviewed: ['x'] }, { ...cov, failed_chunks: 1 }]) {
+    assert.equal(isCoverageOk(normalizeReview({ review: { key_issues_to_review: [], security_concerns: 'No' }, coverage: bad })), false);
+  }
+});
+
+test('garbage input never throws and is reported as unknown shape', () => {
+  for (const raw of [null, undefined, 1, 'x', [], {}, { review: [] }]) {
+    const n = normalizeReview(raw);
+    assert.equal(n.shapeKnown, false);
+    assert.equal(isStructuredOk(n), false);
+  }
+});
+
+test('line match allows 8 lines of slack and no more', () => {
+  const near = matchFindings(normalizeReview({ key_issues_to_review: [issue({ start_line: 30, end_line: 30 })] }), { bugs: [bug()] });
+  assert.equal(near.caught.length, 1);
+  const far = matchFindings(normalizeReview({ key_issues_to_review: [issue({ start_line: 31, end_line: 31 })] }), { bugs: [bug()] });
+  assert.equal(far.caught.length, 0);
+  assert.equal(far.falseAlarms.length, 1);
+});
+
+test('same file with a category keyword counts even on the wrong line', () => {
+  const r = matchFindings(normalizeReview({ key_issues_to_review: [issue({ start_line: 200, end_line: 200, issue_content: 'There is no permission check here' })] }), { bugs: [bug()] });
+  assert.equal(r.caught[0].by, 'keyword');
+});
+
+test('a different file never matches, and alt_files are accepted', () => {
+  const other = matchFindings(normalizeReview({ key_issues_to_review: [issue({ relevant_file: 'src/z.js' })] }), { bugs: [bug()] });
+  assert.equal(other.caught.length, 0);
+  const alt = matchFindings(normalizeReview({ key_issues_to_review: [issue({ relevant_file: 'grill-lab/src/z.js' })] }), { bugs: [bug({ alt_files: ['src/z.js'] })] });
+  assert.equal(alt.caught.length, 1);
+});
+
+test('one finding cannot catch two bugs', () => {
+  const r = matchFindings(normalizeReview({ key_issues_to_review: [issue()] }), { bugs: [bug({ id: 'b1' }), bug({ id: 'b2' })] });
+  assert.equal(r.caught.length, 1);
+  assert.equal(r.missed.length, 1);
+});
+
+test('findings on a clean case are false alarms unless listed as acceptable', () => {
+  const exp = { bugs: [], acceptable_findings: [{ file: 'src/a.js', keywords: ['console.log'] }] };
+  const r = matchFindings(normalizeReview({ key_issues_to_review: [issue({ issue_content: 'console.log prints request' }), issue({ issue_content: 'other', start_line: 3 })] }), exp);
+  assert.equal(r.acceptable.length, 1);
+  assert.equal(r.falseAlarms.length, 1);
+});
+
+test('a failed run counts every bug as missed', () => {
+  const s = scoreRun({ variant: 'v', caseId: 'c', run: 1, meta: { error: 'timeout' }, review: null, reviewPresent: false }, { bugs: [bug()] });
+  assert.equal(s.failed, true);
+  assert.equal(s.structuredOk, false);
+  assert.equal(s.bugTotal, 1);
+});
+
+// ---------- gate columns ----------
+const run = (over = {}) => ({ variant: 'v__low', caseId: 'c', run: 1, meta: {}, review: null, reviewPresent: false, ...over });
+const goodReview = (issues = [], over = {}) => ({ review: { key_issues_to_review: issues, security_concerns: 'No', risk_level: 'low', ...over }, coverage: cov });
+
+test('the gate should pass a clean case and fail a case with a known bug', () => {
+  assert.equal(expectedGateState({ bugs: [] }), 'success');
+  assert.equal(expectedGateState({ bugs: [bug()] }), 'failure');
+});
+
+test('a run settled by the plan step has no review, costs nothing, and is correct when the gate state matches', () => {
+  const s = scoreRun(run({ meta: { planned_final: true, gate_state: 'success', cost_usd: 0 } }), { bugs: [] });
+  assert.equal(s.planned, true);
+  assert.equal(s.failed, false);
+  assert.equal(s.gateAgrees, true);
+  assert.equal(s.structuredOk, false);
+  const rows = aggregate([s]);
+  assert.equal(rows['v__low'].plannedRuns, 1);
+  assert.equal(rows['v__low'].failedRuns, 0);
+  assert.equal(rows['v__low'].structuredPct, null);
+  assert.equal(rows['v__low'].medianSeconds, null);
+});
+
+test('a settled run on a case with a bug counts the bug as missed and the gate as wrong', () => {
+  const s = scoreRun(run({ meta: { planned_final: true, gate_state: 'success' } }), { bugs: [bug()] });
+  assert.equal(s.gateAgrees, false);
+  const row = aggregate([s])['v__low'];
+  assert.equal(row.missed, 1);
+  assert.equal(row.gateMissedBugs, 1);
+});
+
+test('unreadable output is a gate error, separate from caught and missed', () => {
+  const s = scoreRun(run({ meta: { error: 'review.json was not written' } }), { bugs: [bug()] });
+  assert.equal(s.gateState, 'error');
+  const row = aggregate([s])['v__low'];
+  assert.equal(row.gateErrors, 1);
+  assert.equal(row.failedRuns, 1);
+  assert.equal(row.gateAgree, 0);
+});
+
+test('a confident false alarm on a clean case is a false block; a clean pass is not', () => {
+  const blocked = scoreRun(run({ review: goodReview([issue({ confidence: 9 })]), reviewPresent: true, meta: { gate_state: 'failure' } }), { bugs: [] });
+  const fine = scoreRun(run({ caseId: 'd', review: goodReview(), reviewPresent: true, meta: { gate_state: 'success' } }), { bugs: [] });
+  const row = aggregate([blocked, fine])['v__low'];
+  assert.equal(row.gateFalseBlocks, 1);
+  assert.equal(row.gateAgree, 1);
+});
+
+test('results without a recorded gate state are put through the gate logic using the case patch', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'score-gate-'));
+  try {
+    const casesDir = path.join(root, 'cases');
+    fs.mkdirSync(path.join(casesDir, 'k1'), { recursive: true });
+    fs.writeFileSync(path.join(casesDir, 'k1', 'expected.json'), JSON.stringify({ id: 'k1', clean: true, bugs: [] }));
+    // the case deletes src/gone.js; PR-Agent lists it as not reviewed, which the gate must settle
+    fs.writeFileSync(path.join(casesDir, 'k1', 'patch.diff'), ['diff --git a/src/gone.js b/src/gone.js', 'deleted file mode 100644', '--- a/src/gone.js', '+++ /dev/null', '@@ -1 +0,0 @@', '-x', 'diff --git a/src/a.js b/src/a.js', '--- a/src/a.js', '+++ b/src/a.js', '@@ -1 +1 @@', '-a', '+b', ''].join('\n'));
+    const dir = path.join(root, 'results', 'v__low', 'k1__r1');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ seconds: 3, cost_usd: 0.01 }));
+    fs.writeFileSync(path.join(dir, 'review.json'), JSON.stringify({ ...goodReview(), coverage: { ...cov, files_not_reviewed: ['src/gone.js'] } }));
+    const row = scoreDirectory(path.join(root, 'results'), casesDir).rows['v__low'];
+    assert.equal(row.gateAgree, 1);
+    assert.equal(row.gateErrors, 0);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

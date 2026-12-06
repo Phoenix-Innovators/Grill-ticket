@@ -1,0 +1,100 @@
+name: AI review
+
+# PROPOSAL. Not active until merged to the default branch, and the required check
+# is not enabled until the evaluation is done (see docs/ai-review.md).
+#
+# Why pull_request_target: the workflow runs in the context of the DEFAULT branch,
+# and the gate script, the review instructions and the settings are read from
+# there, so a pull request author cannot change how their own change is reviewed.
+# This workflow NEVER checks out or runs code from the pull request. PR-Agent
+# reads the diff through the GitHub API.
+#
+# Only `main` is listed. Add `staging` when that branch exists and is protected.
+
+on:
+  pull_request_target:
+    # `edited` is only acted on when the base branch changed (see the job condition).
+    types: [opened, reopened, synchronize, ready_for_review, edited]
+    branches: [main]
+
+permissions: {}
+
+# A new push cancels the older review of the same pull request. A title edit gets its
+# own group, so it can never cancel a review that is running.
+concurrency:
+  group: ai-review-${{ github.event.pull_request.number }}-${{ github.event.action == 'edited' && github.run_id || 'main' }}
+  cancel-in-progress: true
+
+jobs:
+  run-review:
+    name: ai-review-run   # not "ai-review": that name is the status this job sets
+    # Off until the repository variable AI_REVIEW_ENABLED is "true". A title edit is ignored; a changed base branch is not.
+    if: vars.AI_REVIEW_ENABLED == 'true' && (github.event.action != 'edited' || github.event.changes.base)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    # The provider key lives in this environment, which only runs for the default
+    # branch. A branch with its own workflow cannot read it.
+    environment: ai-review
+    permissions:
+      contents: read        # read the gate script and settings from the base branch
+      pull-requests: write  # PR-Agent posts its review comments
+      issues: write         # PR-Agent's summary comment is an issue comment
+      statuses: write       # the ai-review status on the exact head commit
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      # Default branch only. No ref is given, and pull_request_target checks out the default branch.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Decide what to do (before spending anything)
+        id: plan
+        run: node .github/ai-review/gate.mjs plan
+
+      - name: Load review settings
+        if: steps.plan.outputs.mode == 'review'
+        run: node .github/ai-review/gate.mjs env
+
+      - name: Run PR-Agent (image pinned by digest)
+        if: steps.plan.outputs.mode == 'review'
+        timeout-minutes: 9
+        env:
+          # The only place the AI provider key is used. It is passed by name, never on the command line.
+          OPENROUTER__KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GITHUB__USER_TOKEN: ${{ github.token }}
+          # Only the pull request number and repository, from GitHub, never the title or body.
+          PR_URL: https://github.com/${{ github.repository }}/pull/${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          IMAGE="$(node -p "require('./.github/ai-review/config.json').pragentImage")"
+          mkdir -p "$RUNNER_TEMP/ai-review-out"
+          # The container runs without extra privileges, so the folder must be writable by it.
+          chmod 777 "$RUNNER_TEMP/ai-review-out"
+          docker run --rm \
+            --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 3g \
+            -v "$RUNNER_TEMP/ai-review-out:/out" \
+            -e OPENROUTER__KEY -e GITHUB__USER_TOKEN -e GITHUB_ACTIONS \
+            -e CONFIG__MODEL -e CONFIG__FALLBACK_MODELS -e CONFIG__USE_REPO_SETTINGS_FILE \
+            -e CONFIG__USE_GLOBAL_SETTINGS_FILE -e CONFIG__REPO_CONTEXT_FILES -e CONFIG__IGNORE_PR_TITLE \
+            -e IGNORE__GLOB -e CONFIG__REASONING_EFFORT -e CONFIG__MAX_MODEL_TOKENS \
+            -e CONFIG__CUSTOM_MODEL_MAX_TOKENS -e CONFIG__AI_TIMEOUT -e CONFIG__PROPAGATE_COMMAND_ERRORS \
+            -e PR_REVIEWER__EXTRA_INSTRUCTIONS -e PR_REVIEWER__NUM_MAX_FINDINGS \
+            -e PR_REVIEWER__MIN_FINDING_CONFIDENCE -e PR_REVIEWER__REQUIRE_SECURITY_REVIEW \
+            -e PR_REVIEWER__REQUIRE_RISK_ASSESSMENT -e PR_REVIEWER__REQUIRE_TESTS_REVIEW \
+            -e PR_REVIEWER__REQUIRE_ESTIMATE_EFFORT_TO_REVIEW -e PR_REVIEWER__REQUIRE_TICKET_ANALYSIS_REVIEW \
+            -e PR_REVIEWER__ENABLE_REVIEW_LABELS_SECURITY -e PR_REVIEWER__ENABLE_REVIEW_LABELS_EFFORT \
+            -e PR_REVIEWER__ENABLE_REVIEW_COVERAGE_FOOTER -e PR_REVIEWER__FINAL_UPDATE_MESSAGE \
+            "$IMAGE" --pr_url "$PR_URL" --json-output /out/review.json review
+
+      - name: Post the verdict on the reviewed commit
+        if: steps.plan.outputs.mode == 'review'
+        env:
+          AI_REVIEW_JSON: ${{ runner.temp }}/ai-review-out/review.json
+        run: node .github/ai-review/gate.mjs verdict
+
+      # Provider outage, timeout or crash: block, never pass. (A cancelled run is replaced by a newer
+      # one, and a status that is still pending already blocks the merge.)
+      - name: Block the merge if anything above failed
+        if: failure() && steps.plan.outputs.mode != 'stale'
+        run: node .github/ai-review/gate.mjs fail

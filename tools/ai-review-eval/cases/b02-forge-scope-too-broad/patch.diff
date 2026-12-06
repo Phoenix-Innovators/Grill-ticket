@@ -1,0 +1,38 @@
+diff --git a/grill-lab/manifest.yml b/grill-lab/manifest.yml
+index 3a72a86..6a3721d 100644
+--- a/grill-lab/manifest.yml
++++ b/grill-lab/manifest.yml
+@@ -41,6 +41,9 @@ resources:
+ permissions:
+   scopes:
+     - storage:app
++    - read:jira-work
++    - write:jira-work
++    - manage:jira-configuration
+ environment:
+   variables:
+     - key: PANEL_TITLE
+diff --git a/grill-lab/src/resolvers/index.js b/grill-lab/src/resolvers/index.js
+index b192b8d..eb36b46 100644
+--- a/grill-lab/src/resolvers/index.js
++++ b/grill-lab/src/resolvers/index.js
+@@ -1,4 +1,5 @@
+ import Resolver from '@forge/resolver';
++import api, { route } from '@forge/api';
+ 
+ const resolver = new Resolver();
+ 
+@@ -7,4 +8,13 @@ resolver.define('getText', (req) => {
+   return 'Hello, world!';
+ });
+ 
++// Returns the ticket summary so the panel can show what is being reviewed.
++resolver.define('ticket.summary', async ({ context }) => {
++  const issueKey = context.extension.issue.key;
++  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary`);
++  if (!res.ok) return { ok: false, error: { code: 'ACCESS_DENIED', message: 'We could not confirm your access.', retryable: false } };
++  const issue = await res.json();
++  return { ok: true, data: { summary: issue.fields.summary } };
++});
++
+ export const handler = resolver.getDefinitions();
