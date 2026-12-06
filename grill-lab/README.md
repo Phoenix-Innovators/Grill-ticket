@@ -49,6 +49,14 @@ Press `Ctrl + C` to stop. Stop the tunnel before you switch branches or reinstal
 
 Use `forge deploy -e yourname` when you want your changes to stay after the tunnel closes. If you change the permissions in `manifest.yml`, deploy and then run the install command again with `--upgrade`.
 
+### When Forge asks for approval (major version upgrade)
+Adding a permission or a module, such as the database, makes Forge treat the deploy as a major version upgrade. The first deploy then stops with `MAJOR_VERSION_RULE`. Nothing has been deployed yet. Approve it for your own environment, then upgrade the install:
+```
+forge deploy -e yourname --approve MAJOR_VERSION_RULE
+forge install -e yourname --product jira --site one-atlas-ufiq.atlassian.net --upgrade
+```
+Say yes to the permission prompt. The upgrade also starts the database setup. About 1-2 minutes later, `forge logs -e yourname` should show `Schema migrations applied:`. An hourly check runs the setup again and should apply nothing new.
+
 ## Verify the panel
 Open a Jira issue (for example PI-26) and add **your** Grill Lab panel, not the shared one. You should see:
 - `Hello world!`: the frontend loaded
@@ -81,6 +89,8 @@ forge deploy -e development
 forge install list
 ```
 `forge install list` should show `development` on one-atlas-ufiq as **Up-to-date**.
+
+If the deploy stops with `MAJOR_VERSION_RULE`, or the list shows **Outdated app**, see [When Forge asks for approval](#when-forge-asks-for-approval-major-version-upgrade). Use `-e development` in those commands. Tell the team first: the upgrade changes what everyone on the shared environment sees.
 
 All environments installed on the site read the same real Jira data, so take care once the app can change anything.
 
