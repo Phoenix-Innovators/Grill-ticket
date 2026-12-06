@@ -1,6 +1,6 @@
 # Grill Lab (Forge app)
 
-A Forge app written in JavaScript that adds a **Grill Lab** panel to Jira issues. Right now it's the Hello World starter: the panel shows `Hello world!` from the frontend and `Hello, world!` from the resolver.
+A Forge app written in JavaScript that adds a **Grill Lab** panel to Jira issues. Right now it shows the Grill session screen with sample questions. No AI or session backend is connected yet.
 
 See [developer.atlassian.com/platform/forge](https://developer.atlassian.com/platform/forge/) for Forge documentation and tutorials.
 
@@ -36,8 +36,26 @@ forge install -e yourname --product jira --site one-atlas-ufiq.atlassian.net
 
 `PANEL_TITLE` puts your name in the ticket's app menu, so you can tell your panel from the shared one. The open panel's heading then shows your name twice ("Grill Lab - yourname - yourname") because Jira adds the environment name there. That's expected. Set it in the terminal before you deploy or tunnel to your own environment. Run `unset PANEL_TITLE` before deploying to `development`.
 
+## Verify the panel
+Open a Jira issue (for example PI-26) and open the **Grill Lab** panel. You should see **Clarify the work** and a **Start Grill session** button.
+
+## Test the Grill session with sample questions
+The screen uses a mock backend that follows [backend-interfaces.md](../docs/backend-interfaces.md). Progress is saved only in your browser. To see an error, include one of these in an answer. Each happens once, so sending again works.
+
+| Type this in an answer | What happens |
+| --- | --- |
+| `#save-failed` | Nothing is saved and your text stays |
+| `#conflict` | A newer version exists |
+| `#ai-failed` | The answer is saved, but there is no next question |
+| `#unconfirmed` | The answer is saved, but the AI result is unknown |
+
+Run the mock backend tests with `npm test`.
+
+To use the real backend later, set `USE_MOCK` to `false` in `src/frontend/index.jsx`.
+
 ## Develop locally
-- Frontend: `src/frontend/index.jsx`
+- Frontend: `src/frontend/index.jsx`. The Grill session screen is in `src/frontend/grill-session/`.
+- Sample questions and mock backend: `src/frontend/mock/`
 - Backend (resolver functions): `src/resolvers/index.js`. See [Forge resolvers](https://developer.atlassian.com/platform/forge/runtime-reference/forge-resolver/).
 
 Run a tunnel to send panel requests to your local code:
@@ -102,7 +120,7 @@ All environments installed on the site read the same real Jira data, so take car
 The starter app doesn't need any environment variables. Never commit `.env`, `*.pem` or `*.key` files. The root `.gitignore` already blocks them.
 
 ## Troubleshooting
-- **Panel stuck on `Loading...`:** check `forge logs`.
+- **Panel stays blank or keeps loading:** check the browser console, then `forge logs`.
 - **Permission error on deploy or tunnel:** you haven't been added as a contributor yet.
 - **Panel shows an old version:** hard refresh with Cmd + Shift + R.
 - **`npm audit` warnings:** these come from Forge's own dependencies and are tracked in SEC-08 (#87).
