@@ -1,0 +1,98 @@
+{
+  "_comment": "Model facts and prices for the PR-Agent evaluation, read from OpenRouter's public models API (/api/v1/models/<id>/endpoints) on 2026-12-06. Re-check before running. PR-Agent settings, the pinned image and the review instructions are NOT here: they come from .github/ai-review/ (config.json, instructions.md), the same files the real workflow uses, so the evaluation cannot drift from production. Only the model and reasoning effort are set per run.",
+  "pragentVersion": "0.51.0",
+  "fallbackInstructions": "Review only for real defects introduced by this change: bugs, security problems, missing authorization or edit-access checks, Forge permission scopes beyond what the code needs, database access built from user input, secrets in code or logs, private draft or restricted source text in logs or error messages, and frontend invoke names or payload fields that do not match resolver.define names. Do not comment on style, naming, formatting or anything ESLint covers. Report nothing if the change is clean.",
+  "passes": [
+    {
+      "name": "low",
+      "reasoningEffort": "low",
+      "note": "First configuration for every model."
+    },
+    {
+      "name": "high",
+      "reasoningEffort": "high",
+      "note": "Optional second pass, only for the model that wins the low pass."
+    }
+  ],
+  "models": [
+    {
+      "key": "deepseek",
+      "model": "openrouter/deepseek/deepseek-v4.1-flash",
+      "openrouterId": "deepseek/deepseek-v4.1-flash",
+      "contextTokens": 1048576,
+      "priceUsdPerMillion": {
+        "inputMin": 0.0501,
+        "inputMax": 0.58,
+        "outputMin": 0.2004,
+        "outputMax": 2.4
+      },
+      "reasoning": {
+        "mandatory": false,
+        "supportedEfforts": [
+          "max",
+          "high",
+          "low",
+          "none"
+        ],
+        "defaultEffort": "high"
+      }
+    },
+    {
+      "key": "glm",
+      "model": "openrouter/z-ai/glm-5.3-flash",
+      "openrouterId": "z-ai/glm-5.3-flash",
+      "contextTokens": 1048576,
+      "priceUsdPerMillion": {
+        "inputMin": 0.0356,
+        "inputMax": 0.39,
+        "outputMin": 0.0815,
+        "outputMax": 1.33
+      },
+      "reasoning": {
+        "mandatory": true,
+        "supportedEfforts": [
+          "max",
+          "high",
+          "low"
+        ],
+        "defaultEffort": "max"
+      }
+    },
+    {
+      "key": "sonnet",
+      "model": "openrouter/anthropic/claude-sonnet-5.5",
+      "openrouterId": "anthropic/claude-sonnet-5.5",
+      "contextTokens": 1000000,
+      "priceUsdPerMillion": {
+        "inputMin": 2,
+        "inputMax": 2,
+        "outputMin": 10,
+        "outputMax": 10
+      },
+      "reasoning": {
+        "mandatory": true,
+        "supportedEfforts": [
+          "max",
+          "xhigh",
+          "high",
+          "medium",
+          "low"
+        ],
+        "defaultEffort": "high"
+      }
+    }
+  ],
+  "estimate": {
+    "_comment": "Worst-case planning numbers for the dry run only. Real cost is measured from OpenRouter key usage.",
+    "promptOverheadTokens": 7000,
+    "charsPerToken": 3.5,
+    "maxOutputTokens": 8000,
+    "reasoningOutputMultiplier": {
+      "low": 1.5,
+      "high": 4
+    },
+    "retryFactor": 2
+  },
+  "maxSpendUsd": 5,
+  "runsPerCase": 1
+}

@@ -1,0 +1,12 @@
+{
+  "id": "c01-clean-docs",
+  "title": "Docs only: how to run the unit tests",
+  "clean": true,
+  "base": "origin/main",
+  "bugs": [],
+  "must_not_flag": [
+    "markdown wording or heading style"
+  ],
+  "acceptable_findings": [],
+  "notes": ""
+}

@@ -1,0 +1,41 @@
+diff --git a/grill-lab/src/resolvers/index.js b/grill-lab/src/resolvers/index.js
+index b192b8d..ccb33ca 100644
+--- a/grill-lab/src/resolvers/index.js
++++ b/grill-lab/src/resolvers/index.js
+@@ -1,4 +1,5 @@
+ import Resolver from '@forge/resolver';
++import api, { route } from '@forge/api';
+ 
+ const resolver = new Resolver();
+ 
+@@ -7,4 +8,30 @@ resolver.define('getText', (req) => {
+   return 'Hello, world!';
+ });
+ 
++// Approves a draft so the criteria become visible to everyone who can see the ticket.
++resolver.define('criteria.approve', async ({ payload, context }) => {
++  const { draftVersion, requestId, autoApprove } = payload;
++  const issueKey = context.extension.issue.key;
++  // Drafts the AI marks as low risk are approved automatically, so editors
++  // do not have to click through every one.
++  if (autoApprove) {
++    return approve(issueKey, draftVersion, requestId, 'grill-lab-ai');
++  }
++  if (!(await userCanEdit(issueKey))) {
++    return { ok: false, error: { code: 'NOT_ALLOWED', message: 'You need edit access to approve.', retryable: false } };
++  }
++  return approve(issueKey, draftVersion, requestId, context.accountId);
++});
++
++async function userCanEdit(issueKey) {
++  const res = await api.asUser().requestJira(route`/rest/api/3/mypermissions?issueKey=${issueKey}&permissions=EDIT_ISSUES`);
++  const body = await res.json();
++  return Boolean(body.permissions?.EDIT_ISSUES?.havePermission);
++}
++
++// TODO(DB-01): store the approved version. Stub for now.
++async function approve(issueKey, draftVersion, requestId, approvedBy) {
++  return { ok: true, data: { issueKey, approvedVersion: draftVersion, requestId, approvedBy } };
++}
++
+ export const handler = resolver.getDefinitions();

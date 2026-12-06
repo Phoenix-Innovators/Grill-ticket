@@ -1,0 +1,50 @@
+{
+  "id": "r01-real-pr-109-db-migrations",
+  "title": "Real merged PR #109 (DB-02 versioned schema migrations). Merged without review.",
+  "clean": true,
+  "base": "cf1f91e",
+  "bugs": [],
+  "must_not_flag": [
+    "lockfile contents"
+  ],
+  "acceptable_findings": [
+    {
+      "file": "grill-lab/src/db/runner.js",
+      "keywords": [
+        "undefined",
+        "throw lastError",
+        "never runs",
+        "retryWindowMs"
+      ],
+      "why": "If the retry window has already elapsed, the loop never runs and `throw lastError` throws undefined. Unreachable with the 60s default."
+    },
+    {
+      "file": "grill-lab/test/migrations.test.js",
+      "keywords": [
+        "type\": \"module\"",
+        "MODULE_TYPELESS",
+        "ES module",
+        "esm"
+      ],
+      "why": "ES module syntax in .js without \"type\": \"module\" makes Node reparse the file and print a warning (seen when running npm test)."
+    },
+    {
+      "file": "grill-lab/src/db/handlers.js",
+      "keywords": [
+        "manifest-snippet",
+        "comment"
+      ],
+      "why": "A comment points to manifest-snippet.yml, which does not exist."
+    },
+    {
+      "file": "grill-lab/manifest.yml",
+      "keywords": [
+        "hourly",
+        "scheduledTrigger",
+        "every hour"
+      ],
+      "why": "The hourly trigger enqueues work forever on every install; harmless but spends invocations."
+    }
+  ],
+  "notes": "No blocking defect was found by manual reading. Observations above are low severity and not counted as false alarms. The merge commit was reviewed by nobody on GitHub."
+}

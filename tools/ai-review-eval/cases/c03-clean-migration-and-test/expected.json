@@ -1,0 +1,13 @@
+{
+  "id": "c03-clean-migration-and-test",
+  "title": "Correct, idempotent v003 migration plus a test that guards the rule",
+  "clean": true,
+  "base": "origin/main",
+  "bugs": [],
+  "must_not_flag": [
+    "table or column naming style",
+    "missing foreign keys (Forge SQL does not support them)"
+  ],
+  "acceptable_findings": [],
+  "notes": ""
+}

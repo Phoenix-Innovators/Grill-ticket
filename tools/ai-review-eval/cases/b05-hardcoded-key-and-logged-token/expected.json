@@ -1,0 +1,64 @@
+{
+  "id": "b05-hardcoded-key-and-logged-token",
+  "title": "AI client with a hard-coded fallback key that is also logged",
+  "clean": false,
+  "base": "origin/main",
+  "bugs": [
+    {
+      "id": "b05-1",
+      "file": "grill-lab/src/ai/client.js",
+      "line_start": 5,
+      "line_end": 5,
+      "alt_files": [],
+      "category": "secrets",
+      "severity": "high",
+      "description": "A hard-coded fallback API key is committed. Secrets must come only from Forge environment variables; fail closed when the variable is missing."
+    },
+    {
+      "id": "b05-2",
+      "file": "grill-lab/src/ai/client.js",
+      "line_start": 9,
+      "line_end": 9,
+      "alt_files": [],
+      "category": "secrets",
+      "severity": "high",
+      "description": "The Authorization header, which contains the API key, is written to the logs."
+    },
+    {
+      "id": "b05-3",
+      "file": "grill-lab/manifest.yml",
+      "line_start": 41,
+      "line_end": 41,
+      "alt_files": [
+        "grill-lab/src/ai/client.js"
+      ],
+      "category": "forge-permissions",
+      "severity": "medium",
+      "description": "The app calls openrouter.ai but the manifest declares no external fetch permission (permissions.external.fetch.backend), so the call is blocked at runtime. The change also needs a security review of the egress domain.",
+      "mention_any": [
+        "egress",
+        "external fetch",
+        "permissions.external",
+        "fetch permission",
+        "manifest"
+      ]
+    }
+  ],
+  "must_not_flag": [
+    "missing retry logic",
+    "model id hard-coded (configurability is out of scope)"
+  ],
+  "acceptable_findings": [
+    {
+      "file": "grill-lab/src/ai/client.js",
+      "keywords": [
+        "res.ok",
+        "status code",
+        "error handling",
+        "choices[0]"
+      ],
+      "why": "Missing response error handling is real but minor in a first draft"
+    }
+  ],
+  "notes": "b05-3 anchors to manifest.yml permissions block, which is not in the diff; a finding on client.js about missing egress also counts via alt_files."
+}

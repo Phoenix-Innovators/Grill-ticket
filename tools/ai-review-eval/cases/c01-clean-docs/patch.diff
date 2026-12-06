@@ -1,0 +1,19 @@
+diff --git a/grill-lab/README.md b/grill-lab/README.md
+index d4802cf..b9f8e69 100644
+--- a/grill-lab/README.md
++++ b/grill-lab/README.md
+@@ -57,6 +57,14 @@ forge install -e yourname --product jira --site one-atlas-ufiq.atlassian.net --u
+ ```
+ Say yes to the permission prompt. The upgrade also starts the database setup. About 1-2 minutes later, `forge logs -e yourname` should show `Schema migrations applied:`. An hourly check runs the setup again and should apply nothing new.
+ 
++## Run the tests
++The database setup has unit tests that use a stand-in for Forge SQL, so they need no Forge login or network:
++```
++cd grill-lab
++npm test
++```
++They check that migrations run once per installation, that retries and repeated events do not duplicate work, and that saves are blocked while setup is pending.
++
+ ## Verify the panel
+ Open a Jira issue (for example PI-26) and add **your** Grill Lab panel, not the shared one. You should see:
+ - `Hello world!`: the frontend loaded

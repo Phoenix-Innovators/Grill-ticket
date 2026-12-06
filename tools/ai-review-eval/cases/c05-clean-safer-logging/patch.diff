@@ -1,0 +1,14 @@
+diff --git a/grill-lab/src/resolvers/index.js b/grill-lab/src/resolvers/index.js
+index b192b8d..523f638 100644
+--- a/grill-lab/src/resolvers/index.js
++++ b/grill-lab/src/resolvers/index.js
+@@ -3,7 +3,8 @@ import Resolver from '@forge/resolver';
+ const resolver = new Resolver();
+ 
+ resolver.define('getText', (req) => {
+-  console.log(req);
++  // Log only the module key. The full request can include user and ticket details.
++  console.log('getText called', req.context?.moduleKey);
+   return 'Hello, world!';
+ });
+ 

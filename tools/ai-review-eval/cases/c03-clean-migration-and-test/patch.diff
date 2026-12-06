@@ -1,0 +1,42 @@
+diff --git a/grill-lab/src/db/migrations.js b/grill-lab/src/db/migrations.js
+index 72a6930..418f98c 100644
+--- a/grill-lab/src/db/migrations.js
++++ b/grill-lab/src/db/migrations.js
+@@ -25,7 +25,22 @@ export const MIGRATIONS = [
+     sql: `INSERT IGNORE INTO schema_meta (meta_key, meta_value)
+       VALUES ('schema_owner', 'grill-lab')`,
+   },
+-  // TODO(DB-01): add v003+ for the agreed entities, indexes and constraints.
++  // First real table from the DB-01 design (#108). Safe to re-run.
++  {
++    name: 'v003_create_grill_sessions',
++    sql: `CREATE TABLE IF NOT EXISTS grill_sessions (
++      session_id CHAR(36) PRIMARY KEY,
++      site_id VARCHAR(64) NOT NULL,
++      ticket_key VARCHAR(64) NOT NULL,
++      owner_account_id VARCHAR(128) NOT NULL,
++      status VARCHAR(16) NOT NULL DEFAULT 'active',
++      version INT NOT NULL DEFAULT 1,
++      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
++      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
++      INDEX idx_sessions_owner_ticket (site_id, ticket_key, owner_account_id, status)
++    )`,
++  },
++  // TODO(DB-01): add the remaining entities, indexes and constraints.
+ ];
+ 
+ export const EXPECTED_MIGRATION_NAMES = MIGRATIONS.map((m) => m.name);
+diff --git a/grill-lab/test/migrations.test.js b/grill-lab/test/migrations.test.js
+index b122d62..32bb4b0 100644
+--- a/grill-lab/test/migrations.test.js
++++ b/grill-lab/test/migrations.test.js
+@@ -109,3 +109,9 @@ test('saves are blocked while migrations are pending, allowed once ready', async
+   assert.equal(after.ready, true);
+   assert.deepEqual(after.pending, []);
+ });
++
++test('every migration is written to be safe to re-run', () => {
++  for (const m of MIGRATIONS) {
++    assert.match(m.sql, /IF NOT EXISTS|INSERT IGNORE|IF EXISTS/i, `${m.name} must be idempotent`);
++  }
++});

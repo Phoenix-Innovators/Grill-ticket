@@ -1,0 +1,33 @@
+diff --git a/grill-lab/README.md b/grill-lab/README.md
+index d4802cf..bfead1a 100644
+--- a/grill-lab/README.md
++++ b/grill-lab/README.md
+@@ -102,6 +102,7 @@ All environments installed on the site read the same real Jira data, so take car
+ The starter app doesn't need any environment variables. Never commit `.env`, `*.pem` or `*.key` files. The root `.gitignore` already blocks them.
+ 
+ ## Troubleshooting
++- **`Schema migrations applied:` never appears in the logs:** the setup records its last result. If it failed, `forge logs -e yourname` shows `Schema migration attempt N failed:` with the reason, and the platform retries it.
+ - **Panel stuck on `Loading...`:** check `forge logs`.
+ - **Permission error on deploy or tunnel:** you haven't been added as a contributor yet.
+ - **Panel shows an old version:** hard refresh with Cmd + Shift + R.
+diff --git a/grill-lab/src/db/runner.js b/grill-lab/src/db/runner.js
+index 08bb471..8600bba 100644
+--- a/grill-lab/src/db/runner.js
++++ b/grill-lab/src/db/runner.js
+@@ -60,11 +60,14 @@ export async function runMigrations({
+     }
+   }
+ 
++  // If the retry window had already passed before the first attempt, nothing was tried
++  // and there is no error yet. Say so, instead of recording and throwing `undefined`.
++  const failure = lastError ?? new Error('Schema migration retry window had already passed; nothing was attempted');
+   await store.set(STATUS_KEY, {
+     ok: false,
+     attempts,
+-    error: String(lastError?.message ?? lastError),
++    error: String(failure.message ?? failure),
+     finishedAt: new Date(now()).toISOString(),
+   });
+-  throw lastError;
++  throw failure;
+ }
