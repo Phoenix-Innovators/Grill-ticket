@@ -126,6 +126,14 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
 
   const refresh = () => run('refresh', 'Loading the latest', () => load(session.id));
 
+  // Why the question is blocked after a save: null (it isn't), 'waiting' (the answer or skip
+  // was saved and the next question is still being prepared), or 'failed' (loading it failed).
+  let reloadState = null;
+  if (needsReload) {
+    const isWaiting = busy && (busy.action === 'answer' || busy.action === 'skip');
+    reloadState = isWaiting ? 'waiting' : 'failed';
+  }
+
   const activeQuestion = revisiting ? revisiting.question : session && session.question;
 
   const setDraft = (questionId, text) => setDrafts((all) => ({ ...all, [questionId]: text }));
@@ -217,7 +225,7 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
 
   return {
     phase, canEdit, session, entered, busy, error, notice, revisiting, activeQuestion, drafts, replies,
-    needsReload,
+    needsReload, reloadState,
     open, start, refresh, answer, skip, revisit, cancelRevisit, askFollowUp, pause, end, setDraft,
   };
 };

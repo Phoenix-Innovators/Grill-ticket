@@ -54,6 +54,7 @@ test('after a save, a failed reload blocks the old question until a reload works
   reloadWorks = false;
   await act(() => grill().answer('My answer'));
   assert.equal(grill().needsReload, true);
+  assert.equal(grill().reloadState, 'failed');
   assert.equal(grill().error.message, 'Offline.');
 
   // The out-of-date question can't be answered, skipped, asked about or revisited.
@@ -68,6 +69,47 @@ test('after a save, a failed reload blocks the old question until a reload works
   await act(() => grill().refresh());
   assert.equal(grill().needsReload, false);
   assert.equal(grill().error, null);
+  assert.equal(grill().activeQuestion.id, 'q2');
+});
+
+test('while the next question is prepared, says so instead of showing a load failure', async () => {
+  let finishJob;
+  const call = async (operation) => {
+    if (operation === 'panel.open') return ok({ canEdit: true, session: null });
+    if (operation === 'session.start') return ok({ sessionId: 'gs-1', jobId: 'job-1' });
+    if (operation === 'session.answer') return ok({ version: 2, jobId: 'job-2' });
+    if (operation === 'session.get') return ok(finishJob ? session(q2, 2) : session(q1, 1));
+    if (operation === 'job.status') {
+      if (finishJob === null) {
+        // Holds the job open until the test lets it finish.
+        await new Promise((resolve) => {
+          finishJob = resolve;
+        });
+      }
+      return ok({ state: 'succeeded', result: {} });
+    }
+    return ok({});
+  };
+  const grill = await renderHook(() => useGrillSession(call, { pollMs: 0 }));
+  await settle();
+  await act(() => grill().start());
+  assert.equal(grill().reloadState, null);
+
+  finishJob = null;
+  let answered;
+  await act(async () => {
+    answered = grill().answer('My answer');
+  });
+  await settle();
+  // Saved and still working: the question is blocked, with no error and no Load latest.
+  assert.equal(grill().reloadState, 'waiting');
+  assert.equal(grill().error, null);
+
+  await act(async () => {
+    finishJob();
+    await answered;
+  });
+  assert.equal(grill().reloadState, null);
   assert.equal(grill().activeQuestion.id, 'q2');
 });
 

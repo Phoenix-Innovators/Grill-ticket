@@ -128,9 +128,14 @@ export const GrillSession = ({ call, onDraftCriteria }) => {
       );
     }
 
-    // A change was saved but the session couldn't be loaded again, so the question on screen
-    // may be out of date. Nothing can be done with it until the latest version loads.
-    if (grill.needsReload) {
+    // A change was saved, so the question on screen is out of date and can't be used.
+    // While the next question is prepared, the status line above says what is happening.
+    if (grill.reloadState === 'waiting') {
+      return <Text>Your change was saved. The next question will appear here.</Text>;
+    }
+
+    // The next question couldn't be loaded. Nothing can be done until the latest version loads.
+    if (grill.reloadState === 'failed') {
       return (
         <Stack space="space.150">
           <Text>Your change was saved, but we couldn't load what comes next. Load the latest to continue.</Text>
