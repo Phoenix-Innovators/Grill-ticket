@@ -54,7 +54,8 @@ export const CATEGORY_KEYWORDS = {
 // Heuristic for "style" findings that lint or taste should handle.
 const STYLE_RE = /\b(style|naming|formatting|prettier|indent|semicolon|quote style|jsdoc|type annotation|typescript|readab|nested ternary|import order|whitespace|trailing comma|code style)\b/i;
 
-const norm = (p) => String(p ?? '').replace(/\\/g, '/').replace(/^\.?\//, '').toLowerCase();
+// PR-Agent's model output arrives with trailing newlines ("grill-lab/src/a.js\n"), so trim before comparing.
+const norm = (p) => String(p ?? '').trim().replace(/\\/g, '/').replace(/^\.?\//, '').toLowerCase();
 const fileMatches = (found, wanted) => {
   const a = norm(found), b = norm(wanted);
   return Boolean(a && b) && (a === b || a.endsWith('/' + b) || b.endsWith('/' + a));
@@ -74,15 +75,17 @@ export function normalizeReview(raw) {
   const cov = raw.coverage ?? r.coverage ?? raw.review?.coverage ?? null;
   if (Array.isArray(issuesRaw)) {
     out.issues = issuesRaw.filter((i) => i && typeof i === 'object').map((i) => ({
-      file: i.relevant_file ?? i.file ?? '',
+      file: String(i.relevant_file ?? i.file ?? '').trim(),
       line_start: Number(i.start_line ?? i.line_start ?? i.line ?? NaN),
       line_end: Number(i.end_line ?? i.line_end ?? i.start_line ?? i.line ?? NaN),
-      header: String(i.issue_header ?? i.header ?? ''),
-      content: String(i.issue_content ?? i.content ?? ''),
+      header: String(i.issue_header ?? i.header ?? '').trim(),
+      content: String(i.issue_content ?? i.content ?? '').trim(),
       confidence: i.confidence == null ? null : Number(i.confidence),
     }));
   }
-  out.security = typeof sec === 'string' ? sec : null;
+  // An unquoted YAML `No` reaches the file as the boolean false (seen in the first full run). The gate
+  // and PR-Agent both read that as "no concern", so the scorer must too.
+  out.security = typeof sec === 'string' ? sec : (sec === false ? 'No' : null);
   if (cov && typeof cov === 'object' && !Array.isArray(cov)) {
     out.coverage = {
       notReviewed: Array.isArray(cov.files_not_reviewed) ? cov.files_not_reviewed : null,

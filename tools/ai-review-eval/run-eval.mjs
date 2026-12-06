@@ -184,6 +184,21 @@ const defaultDeps = () => ({
   now: () => Date.now(),
 });
 
+const POLL_MS = 5000; // OpenRouter's key usage can lag; wait between reads
+const POLLS = 8; // up to 40 s per run
+const RECONCILE_POLLS = 12; // up to 60 s at the end of the whole run
+
+/**
+ * A cost that can never be too low: the HIGHEST provider price for the tokens used. Used only when
+ * OpenRouter has not reported the spend yet. Reasoning tokens are added on top (they may already be
+ * inside the output count, which only makes this safer).
+ */
+export function upperBoundCost(model, tokensIn, tokensOut, reasoning) {
+  const p = model?.priceUsdPerMillion;
+  if (!p || tokensIn == null || tokensOut == null) return null;
+  return (tokensIn * p.inputMax + (tokensOut + (reasoning ?? 0)) * p.outputMax) / 1e6;
+}
+
 /** usage = total USD spent by the key, or null if OpenRouter did not report it. */
 async function keyInfo(deps, key) {
   const { status, json } = await deps.fetchJson(OPENROUTER_KEY_URL, { Authorization: `Bearer ${key}` });
@@ -289,15 +304,29 @@ export async function execute({ cfg, runs, opts, env, deps, log }) {
       m.gate_state = verdict.state;
       m.gate_description = verdict.description;
 
-      // OpenRouter usage can lag a few seconds behind the last request, so poll a little.
+      // OpenRouter usage can lag behind the last request, so poll for a while.
       const measure = (b, a) => (b.usage !== null && a.usage !== null ? a.usage - b.usage
         : b.remaining !== null && a.remaining !== null ? b.remaining - a.remaining : null);
       let after = await keyInfo(deps, orKey);
-      for (let i = 0; i < 3 && !(measure(before, after) > 0); i++) { await deps.sleep(3000); after = await keyInfo(deps, orKey); }
+      for (let i = 0; i < POLLS && !(measure(before, after) > 0); i++) { await deps.sleep(POLL_MS); after = await keyInfo(deps, orKey); }
       const cost = measure(before, after);
-      // A paid review that shows no spend means we are not measuring it. Only a run that failed early may cost $0.
-      m.cost_usd = cost === null || (cost <= 0 && !m.error) ? null : Math.max(0, Math.round(cost * 1e6) / 1e6);
-      if (m.cost_usd === null) throw new Error('Could not measure cost; stopping so the cap stays enforceable.');
+      if (cost !== null && cost > 0) {
+        m.cost_usd = Math.round(cost * 1e6) / 1e6;
+        m.cost_source = 'measured';
+      } else {
+        // Not reported yet. Count a safe upper bound so the cap stays enforceable, and say so.
+        const bound = upperBoundCost(r.model, m.tokens_in, m.tokens_out, m.reasoning_tokens);
+        if (bound !== null) {
+          m.cost_usd = Math.round(bound * 1e6) / 1e6;
+          m.cost_source = 'estimate_upper_bound';
+          m.cost_note = 'OpenRouter had not reported this spend yet, so the highest provider price times the tokens used is counted. The real cost is lower or equal.';
+        } else if (m.error) {
+          m.cost_usd = 0; // a run that failed before any model call may cost nothing
+          m.cost_source = 'none';
+        } else {
+          throw new Error('Could not measure cost; stopping so the cap stays enforceable.');
+        }
+      }
       spent += m.cost_usd;
     } catch (e) {
       m.error = redact(e.message, secrets);
@@ -313,8 +342,32 @@ export async function execute({ cfg, runs, opts, env, deps, log }) {
     if (m.error && /cost/i.test(m.error) && m.cost_usd === null) break;
   }
   fs.rmSync(work, { recursive: true, force: true });
+  // Reconcile against what OpenRouter says the key really spent (usage can lag, so wait until it stops moving).
+  let reconciled = null;
+  if (done.some((m) => !m.planned_final)) {
+    try {
+      let last = await keyInfo(deps, orKey);
+      for (let i = 0; i < RECONCILE_POLLS; i++) {
+        await deps.sleep(POLL_MS);
+        const now = await keyInfo(deps, orKey);
+        const settled = now.usage === last.usage && now.remaining === last.remaining;
+        last = now;
+        if (settled) break;
+      }
+      const delta = last.usage !== null && first.usage !== null ? last.usage - first.usage
+        : last.remaining !== null && first.remaining !== null ? first.remaining - last.remaining : null;
+      if (delta !== null) {
+        reconciled = Math.round(delta * 1e6) / 1e6;
+        const summary = { counted_usd: Math.round(spent * 1e6) / 1e6, key_usage_usd: reconciled, runs: done.length, limit_remaining: last.remaining };
+        fs.writeFileSync(path.join(resultsRoot, 'summary.json'), JSON.stringify(summary, null, 2));
+        log(`OpenRouter says this key spent $${reconciled.toFixed(6)} in total (the runner counted $${spent.toFixed(6)}).`);
+        // Counting rounds each run to a millionth of a dollar, so allow a hair of rounding (1% or 0.01 cent).
+        if (reconciled > spent + Math.max(1e-4, spent * 0.01)) log(`WARNING: the key spent MORE than the runner counted by $${(reconciled - spent).toFixed(6)}. Do not widen the run until that is understood.`);
+      }
+    } catch (e) { log(`Could not reconcile with OpenRouter: ${redact(e.message, secrets)}`); }
+  }
   log(`Done. ${done.length} runs, $${spent.toFixed(4)} spent of the $${opts.maxSpend} cap. Score with: node score.mjs --results ${resultsRoot}`);
-  return { spent, done, resultsRoot };
+  return { spent, done, resultsRoot, reconciled };
 }
 
 export function parseArgs(argv) {

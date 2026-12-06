@@ -78,25 +78,39 @@ Prices are per million tokens, read from OpenRouter on 2026-12-06. Each model is
 
 For scale: a $5 key pays for roughly 40 Sonnet reviews, or hundreds of DeepSeek or GLM reviews.
 
-**Starting model: DeepSeek V4.1 Flash, provisionally.** It is the cheapest option that lets us control reasoning. This is a starting point chosen for cost, not a result. There is no evidence yet that it catches the bugs we care about. The evaluation decides, using this rule:
+**Result of the first full run (2026-12-06, 16 cases, one run each):** all three models behaved the same at the gate. Every planted-bug case was blocked, every clean case passed, and no output was unreadable. They differ in how many of the individual planted bugs they found, in cost, and in speed.
 
-1. Reject any model whose output is unreadable or incomplete in more than a few runs.
-2. Among the rest, take the cheapest model that catches nearly all the seeded security and permission bugs and raises at most a couple of false alarms on the clean changes.
+| | DeepSeek V4.1 Flash | GLM 5.3 Flash | Claude Sonnet 5.5 |
+| --- | --- | --- | --- |
+| Planted bugs found | 9 of 12 | 11 of 12 | 11 of 12 |
+| Cost of 15 reviews | $0.058 | $0.041 | $0.236 |
+| Median / slowest review | 17 s / 71 s | 29 s / 126 s | 15 s / 24 s |
+
+Per-case detail, what each model missed, and what the run confirmed are in `tools/ai-review-eval/RESULTS.md`.
+
+**Starting model: GLM 5.3 Flash.** It follows the rule below: the cheapest model that found nearly all the planted bugs with no false alarms. DeepSeek missed three, including a frontend-to-backend contract mismatch and a missing Forge permission, which are things we care about. Sonnet found as many as GLM, was faster and steadier, and flagged two more real weaknesses, but cost about six times as much.
+
+**One risk with GLM: speed.** Its slowest reviews took 109 to 126 seconds, close to the 120-second limit on one model call. A review that times out ends as Error and blocks the merge until it is re-run. Watch this in the trial week. Switching to Sonnet is a one-line change in `config.json`, and at roughly 1 to 4 cents a review it is still cheap.
+
+This is one run per case, so treat it as a first read. The deciding rule:
+
+1. Reject any model whose output is unreadable or incomplete in more than a few runs. (None were.)
+2. Among the rest, take the cheapest model that catches nearly all the seeded security and permission bugs and raises at most a couple of false alarms.
 3. If a cheap model misses security or permission bugs that Sonnet catches, use Sonnet only for pull requests that touch sensitive files and the cheaper model for the rest.
 
 ## The evaluation
 
-`tools/ai-review-eval/` holds 14 test changes: 5 clean, 7 with a known bug, and 2 copies of real merged pull requests. The bugs cover missing authorization, broad Forge permissions, SQL built from user input, a screen calling a function that does not exist, a leaked key, private text in logs, and the AI approving its own work.
+`tools/ai-review-eval/` holds 16 test changes: 7 clean, 7 with planted bugs, and 2 copies of real merged pull requests. The bugs cover missing authorization, broad Forge permissions, SQL built from user input, a screen calling a function that does not exist, a leaked key, private text in logs, and the AI approving its own work.
 
-For each model it measures: real issues caught and missed, false alarms, how often the output was readable and complete, time, and the actual cost taken from the OpenRouter key's usage before and after each run.
+For each model it measures: bugs found and missed, false alarms, how often the output was readable and complete, time, and the real cost taken from the OpenRouter key's usage before and after each run. It also feeds each result through the production gate, to see whether the gate would have blocked or passed it.
 
-It runs in a separate sandbox repository, never in this one. Spending is capped by the key itself and by the script. The worst case for all 42 runs is slightly over $5, so the last few runs would stop at the cap. Start with a small slice (3 cases across 3 models) before the full run.
+It runs in a separate private sandbox repository, never in this one. The key itself caps spending at $5. The first full run cost $0.33.
 
-Limits: 14 cases is a small sample, seeded bugs are easier than real ones, and models vary between runs. Treat the result as a way to rule models out, not as proof.
+Limits: 16 cases is a small sample, planted bugs are easier than real ones, and models vary between runs. A repeat run on the bug cases would show how stable the numbers are. Treat the result as a first read, not proof.
 
 ## What is needed
 
-Nothing below has been done. None of it needs a key to be shared in chat.
+Done so far: the evaluation key (with its $5 limit), the `ai-review` environment limited to `main` holding that key, the private sandbox repository, and Docker on the evaluation machine. Still to do: Security's review of this pull request, the privacy setting if not yet confirmed, a separate production key with a daily limit, the `AI_REVIEW_ENABLED` variable, and the required check. None of it needs a key to be shared in chat.
 
 | What | Who | Notes |
 | --- | --- | --- |
@@ -133,8 +147,11 @@ If the key's limit runs out, every pull request shows Error and cannot merge. Th
 
 ## Still unverified
 
-- The exact shape of PR-Agent's output file has been read from its source by two separate reviews, but no real run has produced one. The first run will confirm it.
-- The container could not be run here (Docker is not installed), so file permissions and settings forwarding come from reading, not running.
-- Whether `reasoning_effort=low` is accepted for each model on OpenRouter needs one live call.
-- Whether Dependabot pull requests can read the secret is documented unclearly. If not, the key must also be added as a Dependabot secret.
-- What the model really writes for the risk level and the security answer. The gate accepts the formats seen in PR-Agent's own examples (extra spaces or line breaks, a plain "No", a YAML `false`), but only a real run proves it.
+Confirmed by the first real run: the shape of PR-Agent's output file, that the container can write it, that the pinned image runs with these settings, that the three model IDs work, and that `reasoning_effort=low` is accepted. Cost measurement works, with the caveats in `tools/ai-review-eval/RESULTS.md`.
+
+Not yet confirmed:
+
+- The workflow itself has not run on GitHub. Only the container and the gate logic have run, from the evaluation runner. The first real run happens when `AI_REVIEW_ENABLED` is switched on.
+- Whether Dependabot pull requests can read the key is documented unclearly. If not, the key must also be added as a Dependabot secret.
+- Whether a review that times out near the 120-second limit leaves the status as Error as intended. It should, but no run has timed out yet.
+- How stable these results are. One run per case was done.

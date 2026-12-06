@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   main, loadConfig, loadCases, buildPlan, execute, assertSafeSandbox, redact, estimateWorstCase, parseArgs,
-  dockerArgs, containerEnv, instructionsText, SECRET_ENV_NAMES, CONTAINER_FLAGS,
+  dockerArgs, containerEnv, instructionsText, SECRET_ENV_NAMES, CONTAINER_FLAGS, upperBoundCost,
 } from './run-eval.mjs';
 import { buildPragentSettings } from '../../.github/ai-review/gate.mjs';
 
@@ -285,15 +285,60 @@ test('the runner never STARTS a run whose worst-case estimate would pass the cap
   fs.rmSync(out, { recursive: true, force: true });
 });
 
-test('stops when cost cannot be measured', async () => {
+test('when OpenRouter has not reported the spend yet, an upper-bound estimate is counted and the run carries on', async () => {
   const out = tmp();
   const { cfg, runs } = plan(baseOpts(out, { cases: ['c02', 'c03'] }));
-  const deps = fakeDeps({ reportUsage: false });
+  const deps = fakeDeps();
+  deps.fetchJson = async () => ({ status: 200, json: { data: { usage: 1, limit: 5, limit_remaining: 4 } } }); // never moves
+  const res = await execute({ cfg, runs, opts: baseOpts(out, { cases: ['c02', 'c03'] }), env, deps, log: () => {} });
+  const modelRuns = res.done.filter((m) => !m.planned_final);
+  assert.equal(modelRuns.length, 2, 'the second run still happens');
+  for (const m of modelRuns) {
+    assert.equal(m.cost_source, 'estimate_upper_bound');
+    assert.ok(m.cost_usd > 0 && m.cost_usd < 0.05);
+    assert.match(m.cost_note, /lower or equal/);
+  }
+  assert.ok(res.spent > 0);
+});
+
+test('upperBoundCost uses the highest provider price and never undercounts', () => {
+  const cfg = loadConfig();
+  const ds = cfg.models.find((m) => m.key === 'deepseek');
+  const p = ds.priceUsdPerMillion;
+  assert.equal(upperBoundCost(ds, 1e6, 0, 0), p.inputMax);
+  assert.equal(upperBoundCost(ds, 0, 1e6, 0), p.outputMax);
+  assert.ok(upperBoundCost(ds, 2776, 804, null) > (2776 * p.inputMin + 804 * p.outputMin) / 1e6);
+  assert.equal(upperBoundCost(ds, null, 5, 0), null);
+});
+
+test('stops when cost cannot be measured and the tokens used are unknown', async () => {
+  const out = tmp();
+  const { cfg, runs } = plan(baseOpts(out, { cases: ['c02', 'c03'] }));
+  const deps = fakeDeps({ review: { ...goodReview(), usage: {} } });
   deps.fetchJson = async () => ({ status: 200, json: { data: { usage: null, limit: 5, limit_remaining: 5 } } });
   const res = await execute({ cfg, runs, opts: baseOpts(out, { cases: ['c02', 'c03'] }), env, deps, log: () => {} });
   assert.equal(res.done.length, 1);
   assert.match(res.done[0].error, /cost/i);
-  fs.rmSync(out, { recursive: true, force: true });
+});
+
+test('at the end the runner compares its count with what the key really spent, and warns if it was more', async () => {
+  const out = tmp();
+  const { cfg, runs } = plan(baseOpts(out));
+  const lines = [];
+  const res = await execute({ cfg, runs, opts: baseOpts(out), env, deps: fakeDeps({ perRun: 0.0123 }), log: (l) => lines.push(l) });
+  assert.ok(res.reconciled > 0);
+  assert.ok(fs.existsSync(path.join(res.resultsRoot, 'summary.json')));
+  assert.ok(lines.some((l) => /OpenRouter says this key spent/.test(l)));
+  assert.ok(!lines.some((l) => /WARNING/.test(l)));
+  // A key that quietly spent far more than was counted must raise a warning.
+  const out2 = tmp();
+  const lines2 = [];
+  const deps2 = fakeDeps({ perRun: 0.0123 });
+  let reads = 0;
+  const realFetch = deps2.fetchJson;
+  deps2.fetchJson = async (u, h) => { const r = await realFetch(u, h); reads += 1; if (reads > 4) r.json.data.usage += 3; return r; };
+  await execute({ cfg, runs: plan(baseOpts(out2)).runs, opts: baseOpts(out2), env, deps: deps2, log: (l) => lines2.push(l) });
+  assert.ok(lines2.some((l) => /WARNING: the key spent MORE/.test(l)), lines2.join('\n'));
 });
 
 test('helpers', () => {

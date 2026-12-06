@@ -12,6 +12,30 @@ const issue = (over = {}) => ({ relevant_file: 'src/a.js', start_line: 21, end_l
 
 test('selftest passes', () => assert.deepEqual(selfTest(), []));
 
+test('an unquoted YAML "No" that arrives as the boolean false is a valid security answer', () => {
+  const raw = { review: { risk_level: 'low', security_concerns: false, key_issues_to_review: [] }, coverage: { total_chunks: 1, failed_chunks: 0, files_not_reviewed: [], files_partially_reviewed: [] } };
+  assert.ok(isStructuredOk(normalizeReview(raw)));
+  raw.review.security_concerns = undefined;
+  assert.ok(!isStructuredOk(normalizeReview(raw)), 'a missing field is still not structured');
+});
+
+// Found in the first real run: PR-Agent's model output has trailing newlines and text-valued numbers.
+// Before this was handled, a correct finding counted as a false alarm and the bug as missed.
+test('real output quirks: file names with a trailing newline and line numbers as text still match the answer key', () => {
+  const real = {
+    review: {
+      risk_level: 'high',
+      security_concerns: 'Authorization bypass',
+      key_issues_to_review: [{ relevant_file: 'grill-lab/src/resolvers/index.js\n', issue_header: 'Authz Bypass\n', issue_content: 'uses asApp()\n', start_line: '15', end_line: '15', confidence: '9' }],
+    },
+    coverage: { total_chunks: 1, failed_chunks: 0, files_not_reviewed: [], files_partially_reviewed: [] },
+  };
+  const expected = { id: 'x', clean: false, bugs: [{ id: 'b1', file: 'grill-lab/src/resolvers/index.js', line_start: 15, line_end: 15, category: 'authorization' }], must_not_flag: [] };
+  const m = matchFindings(normalizeReview(real), expected);
+  assert.equal(m.caught.length, 1);
+  assert.equal(m.falseAlarms.length, 0);
+});
+
 test('review fields can sit at the top level or under review', () => {
   const top = normalizeReview({ key_issues_to_review: [issue()], security_concerns: 'No', coverage: cov });
   const nested = normalizeReview({ review: { key_issues_to_review: [issue()], security_concerns: 'No' }, coverage: cov });
