@@ -29,7 +29,9 @@ const ERROR_HELP = {
 };
 
 const ErrorPanel = ({ error, isBusy, grill }) => {
-  const canRefresh = grill.session && ['CONFLICT', 'AI_UNCONFIRMED'].includes(error.code);
+  // When a reload is needed, the main area shows its own Load latest button instead.
+  const canRefresh =
+    grill.session && !grill.needsReload && ['CONFLICT', 'AI_UNCONFIRMED'].includes(error.code);
   return (
     <Box role="alert">
       <Stack space="space.100">
@@ -122,6 +124,25 @@ export const GrillSession = ({ call, onDraftCriteria }) => {
             Find gaps, question assumptions and draft clear acceptance criteria. Nothing runs until you start.
           </Text>
           {startButton('Start Grill session')}
+        </Stack>
+      );
+    }
+
+    // A change was saved but the session couldn't be loaded again, so the question on screen
+    // may be out of date. Nothing can be done with it until the latest version loads.
+    if (grill.needsReload) {
+      return (
+        <Stack space="space.150">
+          <Text>Your change was saved, but we couldn't load what comes next. Load the latest to continue.</Text>
+          <LoadingButton
+            appearance="primary"
+            shouldFitContainer
+            isLoading={Boolean(busy) && busy.action === 'refresh'}
+            isDisabled={isBusy}
+            onClick={grill.refresh}
+          >
+            Load latest
+          </LoadingButton>
         </Stack>
       );
     }
@@ -219,7 +240,7 @@ export const GrillSession = ({ call, onDraftCriteria }) => {
             <SessionReview
               session={session}
               isBusy={isBusy}
-              onRevisit={isContinue ? undefined : grill.revisit}
+              onRevisit={isContinue || grill.needsReload ? undefined : grill.revisit}
             />
           </Box>
         )}

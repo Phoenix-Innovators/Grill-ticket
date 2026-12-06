@@ -31,6 +31,9 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
   // Unsent answers and follow-up replies, kept per question so errors never lose them.
   const [drafts, setDrafts] = useState({});
   const [replies, setReplies] = useState({});
+  // True after a change is saved until the session is loaded again. Until then the question
+  // on screen may be out of date, so it can't be answered, skipped or asked about.
+  const [needsReload, setNeedsReload] = useState(false);
 
   // A ref changes immediately, unlike state, so a fast double click is caught.
   const locked = useRef(false);
@@ -48,7 +51,10 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
   );
 
   const load = useCallback(
-    async (sessionId) => setSession(await send('session.get', { sessionId })),
+    async (sessionId) => {
+      setSession(await send('session.get', { sessionId }));
+      setNeedsReload(false);
+    },
     [send]
   );
 
@@ -124,8 +130,9 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
 
   const setDraft = (questionId, text) => setDrafts((all) => ({ ...all, [questionId]: text }));
 
-  const respond = (action, operation, message, savedMessage, extra) =>
-    run(action, message, async (update) => {
+  const respond = (action, operation, message, savedMessage, extra) => {
+    if (needsReload) return Promise.resolve();
+    return run(action, message, async (update) => {
       const questionId = activeQuestion.id;
       const { version, jobId } = await send(operation, {
         sessionId: session.id,
@@ -135,6 +142,7 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
         ...extra,
       });
       setSession((previous) => ({ ...previous, version }));
+      setNeedsReload(true);
       setDraft(questionId, undefined);
       update(`${savedMessage} Looking for the next question`);
       try {
@@ -144,6 +152,7 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
       }
       setNotice(savedMessage);
     });
+  };
 
   const answer = (text) =>
     respond('answer', 'session.answer', 'Sending your answer', 'Answer saved.', { answer: text });
@@ -152,7 +161,7 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
     respond('skip', 'session.skip', 'Skipping this question', 'Question skipped. It stays unresolved.');
 
   const revisit = (questionId) =>
-    run('revisit', 'Opening the question', async () => {
+    needsReload ? Promise.resolve() : run('revisit', 'Opening the question', async () => {
       const data = await send('session.revisit', {
         sessionId: session.id,
         questionId,
@@ -171,6 +180,7 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
 
   // Resolves to true when the reply arrived, so the box can be cleared.
   const askFollowUp = async (text) => {
+    if (needsReload) return false;
     let replied = false;
     await run('followUp', 'Asking about this question', async () => {
       const questionId = activeQuestion.id;
@@ -207,6 +217,7 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
 
   return {
     phase, canEdit, session, entered, busy, error, notice, revisiting, activeQuestion, drafts, replies,
+    needsReload,
     open, start, refresh, answer, skip, revisit, cancelRevisit, askFollowUp, pause, end, setDraft,
   };
 };

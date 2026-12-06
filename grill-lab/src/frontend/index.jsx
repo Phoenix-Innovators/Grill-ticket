@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import ForgeReconciler, { Box, SectionMessage, Spinner, Stack, Text } from '@forge/react';
+import React, { useState } from 'react';
+import ForgeReconciler, { Box, Button, Inline, SectionMessage, Spinner, Stack, Text } from '@forge/react';
 import { invoke, view } from '@forge/bridge';
 import { GrillSession } from './grill-session/GrillSession';
 import { createBrowserStorage, createMockGrillBackend } from './mock/mockGrillBackend';
+import { useBackend } from './useBackend';
 
 // Change to false when the session resolvers in docs/backend-interfaces.md are built.
 const USE_MOCK = true;
@@ -14,18 +15,24 @@ const createCall = ({ accountId, extension }) => {
   return createMockGrillBackend({ storage: createBrowserStorage(key) });
 };
 
+const getContext = () => view.getContext();
+
 const App = () => {
-  // Kept in state so the same backend is used for as long as the panel is open.
-  const [call, setCall] = useState(null);
+  const { call, failed, retry } = useBackend(getContext, createCall);
   const [showDraftNote, setShowDraftNote] = useState(false);
 
-  useEffect(() => {
-    // The extra arrow stops React from running createCall's result as a state updater.
-    view.getContext().then((context) => {
-      const newCall = createCall(context);
-      setCall(() => newCall);
-    });
-  }, []);
+  if (failed) {
+    return (
+      <Box role="alert">
+        <Stack space="space.100">
+          <SectionMessage appearance="error" title="Grill Lab couldn't load">
+            <Text>We couldn't read this ticket's details. Your saved work is safe.</Text>
+          </SectionMessage>
+          <Inline><Button onClick={retry}>Try again</Button></Inline>
+        </Stack>
+      </Box>
+    );
+  }
 
   if (!call) return <Spinner label="Loading Grill Lab" />;
 
