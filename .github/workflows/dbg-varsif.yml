@@ -1,0 +1,12 @@
+name: dbg-varsif
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, edited]
+    branches: [main]
+permissions: {}
+jobs:
+  j:
+    if: vars.AI_REVIEW_ENABLED == 'true' && (github.event.action != 'edited' || github.event.changes.base)
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok

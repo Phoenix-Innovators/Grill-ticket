@@ -1,0 +1,12 @@
+name: dbg-env
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, edited]
+    branches: [main]
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    environment: ai-review
+    steps:
+      - run: echo ok

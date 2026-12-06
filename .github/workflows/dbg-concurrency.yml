@@ -1,0 +1,14 @@
+name: dbg-concurrency
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, edited]
+    branches: [main]
+permissions: {}
+concurrency:
+  group: dbg-${{ github.event.pull_request.number }}-${{ github.event.action == 'edited' && github.run_id || 'main' }}
+  cancel-in-progress: true
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
