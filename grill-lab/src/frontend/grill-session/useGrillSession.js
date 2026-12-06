@@ -124,7 +124,12 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
       await finishWithJob(jobId, sessionId);
     });
 
-  const refresh = () => run('refresh', 'Loading the latest', () => load(session.id));
+  // Also closes a revisited question, whose wording may be out of date. It can be opened again.
+  const refresh = () =>
+    run('refresh', 'Loading the latest', async () => {
+      await load(session.id);
+      setRevisiting(null);
+    });
 
   // Why the question is blocked after a save: null (it isn't), 'waiting' (the answer or skip
   // was saved and the next question is still being prepared), or 'failed' (loading it failed).
@@ -201,8 +206,24 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
       const { payload } = await waitForJob(jobId);
       setReplies((all) => ({ ...all, [questionId]: { asked: text, reply: payload.reply } }));
       replied = true;
-      // The AI may have reworded the question.
-      if (!revisiting) await load(session.id);
+      // The AI may have reworded the question, so always load it again. If that fails,
+      // block the question until it loads, so no one answers wording they didn't see.
+      try {
+        if (revisiting) {
+          const data = await send('session.revisit', {
+            sessionId: session.id,
+            questionId,
+            version: session.version,
+          });
+          setSession((previous) => ({ ...previous, version: data.version }));
+          setRevisiting((previous) => ({ ...previous, question: data.question }));
+        } else {
+          await load(session.id);
+        }
+      } catch (caught) {
+        setNeedsReload(true);
+        throw caught;
+      }
     });
     return replied;
   };

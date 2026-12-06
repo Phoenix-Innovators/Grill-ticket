@@ -113,6 +113,57 @@ test('while the next question is prepared, says so instead of showing a load fai
   assert.equal(grill().activeQuestion.id, 'q2');
 });
 
+test('after a follow-up, the question is reloaded, or blocked if that fails', async () => {
+  const calls = [];
+  let reloadWorks = true;
+  let reworded = false;
+  const call = async (operation) => {
+    calls.push(operation);
+    if (operation === 'panel.open') return ok({ canEdit: true, session: null });
+    if (operation === 'session.start') return ok({ sessionId: 'gs-1', jobId: 'job-1' });
+    if (operation === 'session.followUp') {
+      reworded = true;
+      return ok({ jobId: 'job-2' });
+    }
+    if (operation === 'job.status') return ok({ state: 'succeeded', result: { payload: { reply: 'I mean this.' } } });
+    if (!reloadWorks && ['session.get', 'session.revisit'].includes(operation)) {
+      return { ok: false, error: { code: 'UNKNOWN', message: 'Offline.', retryable: true } };
+    }
+    const text = reworded ? 'First, reworded?' : 'First?';
+    if (operation === 'session.get') {
+      return ok({ ...session(q2, 1), skipped: [{ id: 'q1', text }] });
+    }
+    if (operation === 'session.revisit') {
+      return ok({ version: 1, question: { id: 'q1', text }, previousAnswer: null });
+    }
+    return ok({});
+  };
+  const grill = await renderHook(() => useGrillSession(call, { pollMs: 0 }));
+  await settle();
+  await act(() => grill().start());
+
+  // Revisiting: the follow-up reloads the revisited question's new wording.
+  await act(() => grill().revisit('q1'));
+  assert.equal(grill().activeQuestion.text, 'First?');
+  await act(() => grill().askFollowUp('What do you mean?'));
+  assert.equal(grill().activeQuestion.text, 'First, reworded?');
+  assert.equal(grill().replies.q1.reply, 'I mean this.');
+
+  // If that reload fails, the question is blocked until Load latest works.
+  reworded = false;
+  reloadWorks = false;
+  await act(() => grill().askFollowUp('And this?'));
+  assert.equal(grill().reloadState, 'failed');
+  const before = calls.length;
+  await act(() => grill().answer('An answer'));
+  assert.equal(calls.length, before);
+
+  reloadWorks = true;
+  await act(() => grill().refresh());
+  assert.equal(grill().reloadState, null);
+  assert.equal(grill().revisiting, null);
+});
+
 test('shows an error with a retry when the Jira context cannot be read', async () => {
   let attempts = 0;
   const getContext = async () => {
