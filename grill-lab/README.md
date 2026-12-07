@@ -66,6 +66,7 @@ Context Lab uses the same kind of mock backend and saves guidance only in your b
 | `#ai-failed` | The AI fails and the earlier guidance stays |
 | `#unconfirmed` | The AI result is unknown, with no automatic retry |
 | `#limit` | The usage limit is reached |
+| `#lost-check` | Checking on the AI fails like a dropped connection, and **Check again** finds the result |
 
 To use the real backend later, set `USE_MOCK` to `false` in `src/frontend/index.jsx`.
 

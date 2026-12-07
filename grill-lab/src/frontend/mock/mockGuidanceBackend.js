@@ -20,6 +20,7 @@ import { MOCK_SOURCES, buildMockGuidance } from './mockGuidance.js';
  *   #ai-failed      the AI fails; earlier guidance stays
  *   #unconfirmed    the AI times out; the result is unknown
  *   #limit          the usage limit is reached
+ *   #lost-check     the first check on the AI job fails like a dropped connection
  * The last three fail only the first time a question is sent, so sending the same text
  * again works, like a real retry.
  *
@@ -41,7 +42,7 @@ const fail = (code) => ({ ok: false, error: errorFor(code) });
 
 const MARKERS = [
   '#approved', '#not-approved', '#partial', '#minimal', '#outdated', '#unknown', '#hidden',
-  '#ai-failed', '#unconfirmed', '#limit',
+  '#ai-failed', '#unconfirmed', '#limit', '#lost-check',
 ];
 
 // The question as the user means it, without any test markers.
@@ -142,6 +143,7 @@ export const createMockGuidanceBackend = ({ base, storage, delayMs = 400, jobMs 
         freshness,
         question: withoutMarkers(text),
         partial: has('#partial'),
+        dropFirstCheck: has('#lost-check'),
         minimal: has('#minimal'),
       };
       return { jobId };
@@ -159,6 +161,11 @@ export const createMockGuidanceBackend = ({ base, storage, delayMs = 400, jobMs 
     'job.status': ({ jobId }) => {
       const job = state.jobs[jobId];
       if (!job) return 'NOT_FOUND';
+      if (job.dropFirstCheck) {
+        job.dropFirstCheck = false;
+        // Like a dropped connection: no answer at all, not an error response.
+        throw new Error('Connection dropped');
+      }
       return { jobId, state: job.state, result: job.result, error: job.error };
     },
   };
@@ -204,8 +211,13 @@ export const createMockGuidanceBackend = ({ base, storage, delayMs = 400, jobMs 
     }
 
     await new Promise((resolve) => setTimeout(resolve, delayMs));
-    const response = handle(operation, payload);
-    storage.save(state);
+    let response;
+    try {
+      response = handle(operation, payload);
+    } finally {
+      // Saved even when a pretend dropped connection throws, so that failure happens once.
+      storage.save(state);
+    }
     // Copy the response, as a real network call would, so the screen can't change saved data.
     return JSON.parse(JSON.stringify(response));
   };

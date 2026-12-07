@@ -275,3 +275,35 @@ test('mock: error markers fail only the first time, so sending the same text aga
   // A different question with the same marker fails once too.
   assert.equal((await getGuidance(call, '#limit another')).error.code, 'AI_LIMIT_REACHED');
 });
+
+test('hook: a failed status check keeps the job, so Check again can still find the result', async () => {
+  const backend = createBackend();
+  let dropNextStatus = true;
+  const call = (operation, payload) => {
+    if (operation === 'job.status' && dropNextStatus) {
+      dropNextStatus = false;
+      return Promise.reject(new Error('connection dropped'));
+    }
+    return backend(operation, payload);
+  };
+  const read = await renderHook(() => useContextLab(call, { pollMs: 1 }));
+  await settle();
+  await act(() => read().request());
+  assert.equal(read().error.code, 'UNKNOWN');
+  assert.ok(read().unconfirmedJob);
+
+  const jobId = read().unconfirmedJob;
+  await act(() => read().checkAgain());
+  assert.equal(read().error, null);
+  assert.equal(read().unconfirmedJob, null);
+  assert.ok(read().guidance);
+  assert.ok(jobId.startsWith('guide-job'));
+});
+
+test('mock: #lost-check drops the first check on the job, then answers', async () => {
+  const call = createBackend();
+  const opened = await call('panel.open');
+  const { data } = await call('guidance.request', { requestId: opened.nextRequestId, question: '#lost-check' });
+  await assert.rejects(call('job.status', { jobId: data.jobId }));
+  assert.equal((await call('job.status', { jobId: data.jobId })).data.state, 'succeeded');
+});

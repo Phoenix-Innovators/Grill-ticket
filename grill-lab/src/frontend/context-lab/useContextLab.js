@@ -84,15 +84,23 @@ export const useContextLab = (call, { pollMs = 1000, maxPolls = 90 } = {}) => {
   };
 
   // Checks the AI job until it finishes. Never starts the job again on its own.
+  // The job ID is kept until its outcome is known, so if a status check itself fails
+  // (for example a dropped connection), the user can still check on the same job later.
   const waitForJob = async (jobId) => {
+    setUnconfirmedJob(jobId);
     for (let i = 0; i < maxPolls; i += 1) {
       const job = await send('job.status', { jobId });
-      if (job.state === 'succeeded') return;
-      if (job.state === 'unconfirmed') setUnconfirmedJob(jobId);
-      if (job.state === 'failed' || job.state === 'unconfirmed') throw toScreenError(job.error);
+      if (job.state === 'succeeded') {
+        setUnconfirmedJob(null);
+        return;
+      }
+      if (job.state === 'failed') {
+        setUnconfirmedJob(null);
+        throw toScreenError(job.error);
+      }
+      if (job.state === 'unconfirmed') throw toScreenError(job.error);
       await wait(pollMs);
     }
-    setUnconfirmedJob(jobId);
     throw { code: 'AI_UNCONFIRMED', message: "We couldn't confirm the result.", retryable: false };
   };
 

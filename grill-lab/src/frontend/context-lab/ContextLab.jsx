@@ -19,8 +19,12 @@ const ErrorPanel = ({ error, lab, isBusy }) => (
     <Stack space="space.100">
       <SectionMessage appearance={error.code === 'AI_LIMIT_REACHED' ? 'warning' : 'error'} title={error.message}>
         {ERROR_HELP[error.code] && <Text>{ERROR_HELP[error.code]}</Text>}
+        {/* A request was accepted, but checking on it failed, so its outcome is unknown. */}
+        {!ERROR_HELP[error.code] && lab.unconfirmedJob && (
+          <Text>Your request was received. Check again to see whether the result arrived.</Text>
+        )}
       </SectionMessage>
-      {error.code === 'AI_UNCONFIRMED' && lab.unconfirmedJob && (
+      {lab.unconfirmedJob && (
         <Inline><Button isDisabled={isBusy} onClick={lab.checkAgain}>Check again</Button></Inline>
       )}
     </Stack>
