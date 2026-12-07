@@ -48,12 +48,17 @@ const FreshnessNotice = ({ freshness, isBusy, onRequestFresh }) => {
   );
 };
 
-/** The box under the guidance for asking more. Keeps the text if the request fails. */
+/**
+ * The box under the guidance for asking more. Keeps the text if the request fails, and keeps
+ * anything newer the user typed while waiting: the box is cleared only if it still holds the
+ * question that was sent.
+ */
 const FollowUp = ({ lab, isBusy }) => {
   const [question, setQuestion] = useState('');
   const ask = async () => {
-    if (!question.trim()) return;
-    if (await lab.request(question.trim())) setQuestion('');
+    const sent = question;
+    if (!sent.trim()) return;
+    if (await lab.request(sent.trim())) setQuestion((current) => (current === sent ? '' : current));
   };
   return (
     <Stack space="space.075">

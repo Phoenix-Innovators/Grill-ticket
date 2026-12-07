@@ -20,6 +20,8 @@ import { MOCK_SOURCES, buildMockGuidance } from './mockGuidance.js';
  *   #ai-failed      the AI fails; earlier guidance stays
  *   #unconfirmed    the AI times out; the result is unknown
  *   #limit          the usage limit is reached
+ * The last three fail only the first time a question is sent, so sending the same text
+ * again works, like a real retry.
  *
  * Fields used here that the contract's samples do not show yet:
  *   guidance.get: criteriaVersion, question, createdAt, and title, link, version and excerpt
@@ -52,6 +54,8 @@ const emptyState = () => ({
   hideNextLoad: false,
   jobs: {},
   results: {},
+  // Which error markers have already failed, per question text, so a retry goes through.
+  failedOnce: {},
   counter: 1,
 });
 
@@ -66,6 +70,8 @@ const emptyState = () => ({
  */
 export const createMockGuidanceBackend = ({ base, storage, delayMs = 400, jobMs = 2000, now = Date.now }) => {
   const state = storage.load() || emptyState();
+  // Progress saved by an earlier version of this mock has no failedOnce yet.
+  if (!state.failedOnce) state.failedOnce = {};
 
   const nextId = (prefix) => {
     state.counter += 1;
@@ -109,14 +115,21 @@ export const createMockGuidanceBackend = ({ base, storage, delayMs = 400, jobMs 
     'guidance.request': (payload) => {
       const text = payload.question || '';
       const has = (marker) => text.includes(marker);
+      // True the first time this question asks for this error, then false, so a retry works.
+      const failsNow = (marker) => {
+        const key = `${marker}:${text}`;
+        if (!has(marker) || state.failedOnce[key]) return false;
+        state.failedOnce[key] = true;
+        return true;
+      };
       if (has('#approved')) state.approvedVersion = 1;
       if (has('#not-approved')) state.approvedVersion = null;
-      if (has('#limit')) return 'AI_LIMIT_REACHED';
+      if (failsNow('#limit')) return 'AI_LIMIT_REACHED';
       if (has('#hidden')) state.hideNextLoad = true;
 
       let outcome = 'succeeded';
-      if (has('#ai-failed')) outcome = 'failed';
-      if (has('#unconfirmed')) outcome = 'unconfirmed';
+      if (failsNow('#ai-failed')) outcome = 'failed';
+      else if (failsNow('#unconfirmed')) outcome = 'unconfirmed';
       let freshness = 'current';
       if (has('#outdated')) freshness = 'outdated';
       if (has('#unknown')) freshness = 'unknown';

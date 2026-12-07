@@ -241,3 +241,36 @@ test('hook: access that cannot be confirmed hides saved guidance', async () => {
   assert.equal(read().phase, 'ready');
   assert.ok(read().guidance);
 });
+
+test('open questions include an unsupported step even when no statement mentions it', () => {
+  const guidance = {
+    sources: [verified, missing],
+    response: {
+      statements: [],
+      payload: {
+        steps: [
+          { text: 'Supported.', kind: 'fact', sourceIds: ['a'] },
+          { text: 'Only an unread source.', kind: 'conclusion', sourceIds: ['b'] },
+          { text: 'An idea.', kind: 'proposal', sourceIds: [] },
+        ],
+      },
+    },
+  };
+  const gaps = openQuestions(guidance);
+  assert.deepEqual(gaps.map((g) => g.id), ['step-2']);
+  assert.equal(gaps[0].text, 'Step 2: Only an unread source.');
+  assert.deepEqual(gaps[0].sourceIds, ['b']);
+});
+
+test('mock: error markers fail only the first time, so sending the same text again works', async () => {
+  const call = createBackend();
+  await getGuidance(call);
+  for (const marker of ['#ai-failed', '#unconfirmed', '#limit']) {
+    const first = await getGuidance(call, `${marker} retry me`);
+    assert.equal(first.ok && first.data.state === 'succeeded', false, `${marker} fails first`);
+    const again = await getGuidance(call, `${marker} retry me`);
+    assert.equal(again.data.freshness, 'current', `${marker} works on retry`);
+  }
+  // A different question with the same marker fails once too.
+  assert.equal((await getGuidance(call, '#limit another')).error.code, 'AI_LIMIT_REACHED');
+});

@@ -97,7 +97,8 @@ export const GuidanceResult = ({ guidance, onRequestFresh, isBusy }) => {
   const verification = payload.verification || [];
   const statements = response.statements || [];
   const gaps = openQuestions(guidance);
-  const knownStatements = statements.filter((s) => !gaps.includes(s));
+  const gapIds = gaps.map((s) => s.id);
+  const knownStatements = statements.filter((s) => !gapIds.includes(s.id));
   const unreadSources = sources.filter((s) => s.status !== 'verified');
   const note = confidenceNote(guidance);
   const summary = sourceSummary(sources);
@@ -173,10 +174,13 @@ export const GuidanceResult = ({ guidance, onRequestFresh, isBusy }) => {
         <Section title="Gaps and open questions">
           <Stack space="space.100">
             {gaps.map((statement) => (
-              <Inline key={statement.id} spread="space-between" alignBlock="start" space="space.100">
-                <Box xcss={{ flexShrink: 1 }}><Text>{statement.text}</Text></Box>
-                <KindLabel item={statement} sources={sources} />
-              </Inline>
+              <Stack key={statement.id} space="space.050">
+                <Inline spread="space-between" alignBlock="start" space="space.100">
+                  <Box xcss={{ flexShrink: 1 }}><Text>{statement.text}</Text></Box>
+                  <KindLabel item={statement} sources={sources} />
+                </Inline>
+                <SourceLine item={statement} sources={sources} />
+              </Stack>
             ))}
             {unreadSources.map((source) => (
               <Inline key={source.id} spread="space-between" alignBlock="start" space="space.100">
