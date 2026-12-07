@@ -8,10 +8,20 @@ import {
   SOURCE_STATUS, confidenceNote, labelFor, openQuestions, sourceSummary, sourcesFor,
 } from './guidanceView';
 
+/**
+ * A label that keeps its full width beside long text. Without this, a narrow panel squeezes
+ * the label and cuts it short ("Prop...").
+ */
+const Label = ({ appearance, children }) => (
+  <Box xcss={{ flexShrink: 0 }}>
+    <Lozenge appearance={appearance} maxWidth="none">{children}</Lozenge>
+  </Box>
+);
+
 /** A Fact, Conclusion, Proposal, Assumption or Unknown label. */
 const KindLabel = ({ item, sources }) => {
   const label = labelFor(item, sources);
-  return <Lozenge appearance={label.appearance}>{label.text}</Lozenge>;
+  return <Label appearance={label.appearance}>{label.text}</Label>;
 };
 
 /** The sources one statement or step relies on, by name, so evidence sits next to the claim. */
@@ -60,7 +70,7 @@ const SourceItem = ({ source }) => {
         ) : (
           <Text>{source.title}</Text>
         )}
-        <Lozenge appearance={status.appearance}>{status.text}</Lozenge>
+        <Label appearance={status.appearance}>{status.text}</Label>
       </Inline>
       {source.status === 'unavailable' && (
         <Text size="small" color="color.text.subtle">This source couldn't be read, so nothing here relies on it being checked.</Text>
@@ -191,7 +201,7 @@ export const GuidanceResult = ({ guidance, onRequestFresh, isBusy }) => {
                       : `${source.title} was only partly read.`}
                   </Text>
                 </Box>
-                <Lozenge appearance="removed">Missing evidence</Lozenge>
+                <Label appearance="removed">Missing evidence</Label>
               </Inline>
             ))}
           </Stack>

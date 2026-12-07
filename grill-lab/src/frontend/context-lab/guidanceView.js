@@ -86,18 +86,20 @@ export const confidenceNote = (guidance) => {
   return null;
 };
 
+// Assumptions, unknowns and Facts or Conclusions with no verified source.
+const needsAttention = (item, sources) =>
+  item.kind === 'assumption' || item.kind === 'unknown' || labelFor(item, sources).isUnsupported;
+
 /**
  * What needs the reader's attention: assumptions, unknowns and any Fact or Conclusion that
- * has no verified source. Steps are checked too, so an unsupported step is listed even when
- * the statements don't mention it. Steps stay in the numbered list as well.
+ * has no verified source. Steps are checked the same way, so such a step is listed even when
+ * no statement mentions it. Steps stay in the numbered list as well.
  */
 export const openQuestions = (guidance) => {
   const { statements = [], payload = {} } = guidance.response;
-  const fromStatements = statements.filter(
-    (s) => s.kind === 'assumption' || s.kind === 'unknown' || labelFor(s, guidance.sources).isUnsupported
-  );
+  const fromStatements = statements.filter((s) => needsAttention(s, guidance.sources));
   const fromSteps = (payload.steps || [])
     .map((step, index) => ({ ...step, id: `step-${index + 1}`, text: `Step ${index + 1}: ${step.text}` }))
-    .filter((step) => labelFor(step, guidance.sources).isUnsupported);
+    .filter((step) => needsAttention(step, guidance.sources));
   return [...fromStatements, ...fromSteps];
 };

@@ -242,7 +242,7 @@ test('hook: access that cannot be confirmed hides saved guidance', async () => {
   assert.ok(read().guidance);
 });
 
-test('open questions include an unsupported step even when no statement mentions it', () => {
+test('open questions include unsupported and assumption steps even when no statement mentions them', () => {
   const guidance = {
     sources: [verified, missing],
     response: {
@@ -252,12 +252,13 @@ test('open questions include an unsupported step even when no statement mentions
           { text: 'Supported.', kind: 'fact', sourceIds: ['a'] },
           { text: 'Only an unread source.', kind: 'conclusion', sourceIds: ['b'] },
           { text: 'An idea.', kind: 'proposal', sourceIds: [] },
+          { text: 'A guess.', kind: 'assumption', sourceIds: [] },
         ],
       },
     },
   };
   const gaps = openQuestions(guidance);
-  assert.deepEqual(gaps.map((g) => g.id), ['step-2']);
+  assert.deepEqual(gaps.map((g) => g.id), ['step-2', 'step-4']);
   assert.equal(gaps[0].text, 'Step 2: Only an unread source.');
   assert.deepEqual(gaps[0].sourceIds, ['b']);
 });
