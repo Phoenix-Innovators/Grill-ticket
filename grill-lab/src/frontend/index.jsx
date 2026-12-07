@@ -1,18 +1,23 @@
 import React, { useState } from 'react';
-import ForgeReconciler, { Box, Button, Inline, SectionMessage, Spinner, Stack, Text } from '@forge/react';
+import ForgeReconciler, {
+  Box, Button, Inline, SectionMessage, Spinner, Stack, Tab, TabList, TabPanel, Tabs, Text,
+} from '@forge/react';
 import { invoke, view } from '@forge/bridge';
+import { ContextLab } from './context-lab/ContextLab';
 import { GrillSession } from './grill-session/GrillSession';
 import { createBrowserStorage, createMockGrillBackend } from './mock/mockGrillBackend';
+import { createMockGuidanceBackend } from './mock/mockGuidanceBackend';
 import { useBackend } from './useBackend';
 
-// Change to false when the session resolvers in docs/backend-interfaces.md are built.
+// Change to false when the resolvers in docs/backend-interfaces.md are built.
 const USE_MOCK = true;
 
 const createCall = ({ accountId, extension }) => {
   if (!USE_MOCK) return (operation, payload) => invoke(operation, payload);
-  // One saved mock session per person and ticket.
+  // One saved mock session and one saved guidance per person and ticket.
   const key = `grill-lab-mock:${accountId}:${extension.issue.id}`;
-  return createMockGrillBackend({ storage: createBrowserStorage(key) });
+  const grill = createMockGrillBackend({ storage: createBrowserStorage(key) });
+  return createMockGuidanceBackend({ base: grill, storage: createBrowserStorage(`${key}:guidance`) });
 };
 
 const getContext = () => view.getContext();
@@ -36,21 +41,40 @@ const App = () => {
 
   if (!call) return <Spinner label="Loading Grill Lab" />;
 
+  // Two tabs, as in docs/ui-ux-user-flows.md. Both stay mounted, so each keeps its place.
+  // The final panel layout is open gap G13 and FE-01 (#32), which may replace this.
   return (
     <Stack space="space.200">
       {USE_MOCK && (
         <Text size="small" color="color.text.subtle">
-          Preview with sample questions. No AI is connected, and progress is saved only in this browser.
+          Preview with sample data. No AI is connected, and progress is saved only in this browser.
         </Text>
       )}
-      <GrillSession call={call} onDraftCriteria={() => setShowDraftNote(true)} />
-      {showDraftNote && (
-        <Box role="status">
-          <SectionMessage title="Criteria drafting isn't built yet">
-            <Text>It will open here. Your Grill session is still saved.</Text>
-          </SectionMessage>
-        </Box>
-      )}
+      <Tabs id="grill-lab-tabs">
+        <TabList>
+          <Tab>Grill My Ticket</Tab>
+          <Tab>Context Lab</Tab>
+        </TabList>
+        <TabPanel>
+          <Box paddingBlockStart="space.200">
+            <Stack space="space.200">
+              <GrillSession call={call} onDraftCriteria={() => setShowDraftNote(true)} />
+              {showDraftNote && (
+                <Box role="status">
+                  <SectionMessage title="Criteria drafting isn't built yet">
+                    <Text>It will open here. Your Grill session is still saved.</Text>
+                  </SectionMessage>
+                </Box>
+              )}
+            </Stack>
+          </Box>
+        </TabPanel>
+        <TabPanel>
+          <Box paddingBlockStart="space.200">
+            <ContextLab call={call} />
+          </Box>
+        </TabPanel>
+      </Tabs>
     </Stack>
   );
 };
