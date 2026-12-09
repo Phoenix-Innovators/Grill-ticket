@@ -12,6 +12,9 @@ import { useBackend } from './useBackend';
 // Change to false when the resolvers in docs/backend-interfaces.md are built.
 const USE_MOCK = true;
 
+// Hidden in v1 because its guidance is still sample data. Change to true for v2 (#61).
+const SHOW_CONTEXT_LAB = false;
+
 const createCall = ({ accountId, extension }) => {
   if (!USE_MOCK) return (operation, payload) => invoke(operation, payload);
   // One saved mock session and one saved guidance per person and ticket.
@@ -41,7 +44,21 @@ const App = () => {
 
   if (!call) return <Spinner label="Loading Grill Lab" />;
 
-  // Two tabs, as in docs/ui-ux-user-flows.md. Both stay mounted, so each keeps its place.
+  const grillMyTicket = (
+    <Stack space="space.200">
+      <GrillSession call={call} onDraftCriteria={() => setShowDraftNote(true)} />
+      {showDraftNote && (
+        <Box role="status">
+          <SectionMessage title="Criteria drafting isn't built yet">
+            <Text>It will open here. Your Grill session is still saved.</Text>
+          </SectionMessage>
+        </Box>
+      )}
+    </Stack>
+  );
+
+  // With Context Lab on, there are two tabs, as in docs/ui-ux-user-flows.md. Both stay mounted, so
+  // each keeps its place. With it off, one tab would be pointless, so Grill My Ticket shows alone.
   // The final panel layout is open gap G13 and FE-01 (#32), which may replace this.
   return (
     <Stack space="space.200">
@@ -50,31 +67,24 @@ const App = () => {
           Preview with sample data. No AI is connected, and progress is saved only in this browser.
         </Text>
       )}
-      <Tabs id="grill-lab-tabs">
-        <TabList>
-          <Tab>Grill My Ticket</Tab>
-          <Tab>Context Lab</Tab>
-        </TabList>
-        <TabPanel>
-          <Box paddingBlockStart="space.200">
-            <Stack space="space.200">
-              <GrillSession call={call} onDraftCriteria={() => setShowDraftNote(true)} />
-              {showDraftNote && (
-                <Box role="status">
-                  <SectionMessage title="Criteria drafting isn't built yet">
-                    <Text>It will open here. Your Grill session is still saved.</Text>
-                  </SectionMessage>
-                </Box>
-              )}
-            </Stack>
-          </Box>
-        </TabPanel>
-        <TabPanel>
-          <Box paddingBlockStart="space.200">
-            <ContextLab call={call} />
-          </Box>
-        </TabPanel>
-      </Tabs>
+      {SHOW_CONTEXT_LAB ? (
+        <Tabs id="grill-lab-tabs">
+          <TabList>
+            <Tab>Grill My Ticket</Tab>
+            <Tab>Context Lab</Tab>
+          </TabList>
+          <TabPanel>
+            <Box paddingBlockStart="space.200">{grillMyTicket}</Box>
+          </TabPanel>
+          <TabPanel>
+            <Box paddingBlockStart="space.200">
+              <ContextLab call={call} />
+            </Box>
+          </TabPanel>
+        </Tabs>
+      ) : (
+        grillMyTicket
+      )}
     </Stack>
   );
 };

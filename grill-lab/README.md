@@ -37,7 +37,7 @@ forge install -e yourname --product jira --site one-atlas-ufiq.atlassian.net
 `PANEL_TITLE` puts your name in the ticket's app menu, so you can tell your panel from the shared one. The open panel's heading then shows your name twice ("Grill Lab - yourname - yourname") because Jira adds the environment name there. That's expected. Set it in the terminal before you deploy or tunnel to your own environment. Run `unset PANEL_TITLE` before deploying to `development`.
 
 ## Verify the panel
-Open a Jira issue (for example PI-26) and open the **Grill Lab** panel. You should see two tabs. **Grill My Ticket** shows **Clarify the work** and a **Start Grill session** button. **Context Lab** shows **Figure out how to build it** and a **Get guidance** button.
+Open a Jira issue (for example PI-26) and open the **Grill Lab** panel. You should see **Clarify the work** and a **Start Grill session** button. Context Lab is hidden in v1.
 
 ## Test the Grill session with sample questions
 The screen uses a mock backend that follows [backend-interfaces.md](../docs/backend-interfaces.md). Progress is saved only in your browser. To see an error, include one of these in an answer. Each happens once, so sending again works.
@@ -52,6 +52,8 @@ The screen uses a mock backend that follows [backend-interfaces.md](../docs/back
 Run the mock backend tests with `npm test`.
 
 ## Test Context Lab with sample guidance
+Context Lab is hidden in v1. To see it, set `SHOW_CONTEXT_LAB` to `true` in `src/frontend/index.jsx`. Don't commit that change.
+
 Context Lab uses the same kind of mock backend and saves guidance only in your browser. Criteria approval isn't built yet, so guidance starts out provisional. To see other states, type one or more of these into **Follow up or ask for more detail** and click **Ask**. Each error happens once, so asking again works.
 
 | Type this in a follow-up | What happens |
