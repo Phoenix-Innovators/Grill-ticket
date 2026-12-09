@@ -4,7 +4,7 @@ AI-02 ([#22](https://github.com/Phoenix-Innovators/Grill-ticket/issues/22)) · E
 
 Proposed for review by @M857pixel (Backend) and @digitalfl0wer (Product). Model ids stay empty until [AI-01](https://github.com/Phoenix-Innovators/Grill-ticket/issues/20). This document is the routing decision. Response shapes stay in the response-format doc.
 
-The backend chooses one profile for each AI job. The screen sends an operation. The backend sets the profile, the expected response type, and the model. One user action starts at most one paid call.
+The backend chooses one profile for each AI job. The screen sends an operation. The backend sets the profile, the expected response type, and the model. One user action starts at most two paid calls (if retry is necessary).
 
 ## The three profiles
 
@@ -92,7 +92,7 @@ The two tabs share the ticket, the permitted sources, and the approved criteria.
 - Approving criteria does not start a guidance job. The backend marks saved guidance outdated. A fresh review is a new `technical_analysis` job when the user asks for one.
 - Grill session operations keep the edit-access rule from the backend contract. Context Lab guidance stays available to a user who can view the ticket. A source review uses the same view access as guidance.
 
-The same user's Grill answers and skips may be included in that user's Context Lab job and source review, because those results stay private to the owner. Another user's session is never an input. Restricted comments and source text that ticket viewers must not see stay out of `criteria_draft`, which is the text a later approval can share. The confirm step still shows the exact words before anything is shared.
+The same user's Grill answers and skips may be included in that user's Context Lab job and source review, because those results stay private to the owner. Another user's session is never an input. A `criteria_draft` packet includes an answer only after the author selects it to share ([D02](implementation-decisions.md)). Restricted comments and source text that ticket viewers must not see stay out of that packet as well. The confirm step shows the exact words before anything is shared with ticket viewers. That preview runs after the model returns, so Backend applies the selection when it builds the packet.
 
 ### Source review
 
@@ -129,7 +129,7 @@ The worker builds one packet after access, deletion, and budget checks pass. The
 | --- | --- | --- | --- | --- |
 | Ticket fields this user can read | Yes | Yes, in wording that is safe to show a ticket viewer | Yes | Yes |
 | Permitted source text, with the ids the model may cite | Yes | Restricted and private source text left out | Yes | Yes |
-| This user's questions, answers, skips, and clarity | Yes | Answers included; skips become open decisions | Yes | Yes, kept separate from source facts |
+| This user's questions, answers, skips, and clarity | Yes | Only answers the author selects to share. Skips become open decisions | Yes | Yes, kept separate from source facts |
 | Approved criteria, version, and `criteriaStatus` | Yes | Current draft context | Yes. `not_approved` when none exist | Yes |
 | Latest user text | The answer, the skip, or the follow-up | None | The optional question | The optional question |
 | Previous guidance | No | No | Yes, labeled as an earlier draft | No |
