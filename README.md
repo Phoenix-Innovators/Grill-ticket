@@ -33,6 +33,7 @@ Use these codes to find the requirement, work package, decision, or check refere
 - **Product scope and priorities.** Start with the [PRD](docs/prd.md) for required behavior and the [MVP plan](docs/mvp.md) for build order. The Product Lead owns scope and acceptance. The Scrum Master coordinates dependencies and blockers.
 - **Implementation and open decisions.** Check the relevant [build recommendation](docs/implementation-decisions.md) and [gap](docs/gap-review.md). Record the chosen approach and trade-offs in the GitHub issue.
 - **Testing and release.** Use the [release checks](docs/acceptance-and-evidence.md) to plan evidence. The workflow checks, ten-ticket pilot, and model comparison are separate activities.
+- **Pull requests.** Follow the [review guide](REVIEWING.md) for the automatic checks, CodeRabbit, and what still needs a person.
 
 ## First milestone
 
