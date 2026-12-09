@@ -20,6 +20,7 @@
 /grill-lab/src/auth/ @Phoenix-Innovators/security
 /grill-lab/src/permissions/ @Phoenix-Innovators/security
 /grill-lab/src/storage/ @Phoenix-Innovators/security
+/grill-lab/src/db/ @Phoenix-Innovators/security
 /grill-lab/src/ai/ @Phoenix-Innovators/security
 
 # Rules that AI coding tools and the AI reviewer follow.
