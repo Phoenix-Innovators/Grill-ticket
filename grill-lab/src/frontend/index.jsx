@@ -1,77 +1,95 @@
 import React, { useState } from 'react';
-import ForgeReconciler, { Button, Heading, Stack, Text, useProductContext } from '@forge/react';
-import { invoke } from '@forge/bridge';
+import ForgeReconciler, {
+  Box, Button, Inline, SectionMessage, Spinner, Stack, Tab, TabList, TabPanel, Tabs, Text,
+} from '@forge/react';
+import { invoke, view } from '@forge/bridge';
+import { ContextLab } from './context-lab/ContextLab';
+import { CriteriaResults } from './criteria-results/CriteriaResults';
+import { GrillSession } from './grill-session/GrillSession';
+import { createMockCriteriaBackend } from './mock/mockCriteriaBackend';
+import { createBrowserStorage, createMockGrillBackend } from './mock/mockGrillBackend';
+import { createMockGuidanceBackend } from './mock/mockGuidanceBackend';
+import { useBackend } from './useBackend';
 
-const sourceMessages = {
-  unavailable: 'Unavailable with your current access.',
-  not_checked: 'No Confluence fixture is configured.',
-  not_connected: 'No authorized file connection has been verified.',
+// Change to false when the resolvers in docs/backend-interfaces.md are built.
+const USE_MOCK = true;
+
+// Hidden in v1 because its guidance is still sample data. Change to true for v2 (#61).
+const SHOW_CONTEXT_LAB = false;
+
+const createCall = ({ accountId, extension }) => {
+  if (!USE_MOCK) return (operation, payload) => invoke(operation, payload);
+  // One saved mock session, results and guidance per person and ticket.
+  const key = `grill-lab-mock:${accountId}:${extension.issue.id}`;
+  const grill = createMockGrillBackend({ storage: createBrowserStorage(key) });
+  const criteria = createMockCriteriaBackend({ base: grill, storage: createBrowserStorage(`${key}:criteria`) });
+  return createMockGuidanceBackend({ base: criteria, storage: createBrowserStorage(`${key}:guidance`) });
 };
 
-function SourceCheck() {
-  const [checking, setChecking] = useState(false);
-  const [result, setResult] = useState(null);
+const getContext = () => view.getContext();
 
-  async function runCheck() {
-    setResult(null);
-    setChecking(true);
-    try {
-      setResult(await invoke('sources.check'));
-    } catch {
-      setResult({ ok: false, error: { message: 'The source check failed. Try again.' } });
-    } finally {
-      setChecking(false);
-    }
+const App = () => {
+  const { call, failed, retry } = useBackend(getContext, createCall);
+  // Grill My Ticket shows either the Grill session or its results.
+  const [showResults, setShowResults] = useState(false);
+
+  if (failed) {
+    return (
+      <Box role="alert">
+        <Stack space="space.100">
+          <SectionMessage appearance="error" title="Grill Lab couldn't load">
+            <Text>We couldn't read this ticket's details. Your saved work is safe.</Text>
+          </SectionMessage>
+          <Inline><Button onClick={retry}>Try again</Button></Inline>
+        </Stack>
+      </Box>
+    );
   }
 
-  const [jira, confluence, development, repositoryFiles] = result?.data?.sources ?? [];
+  if (!call) return <Spinner label="Loading Grill Lab" />;
 
+  // The Grill session stays on screen while results are open, so unsent answers are never lost.
+  const grillMyTicket = (
+    <Stack space="space.200">
+      <GrillSession call={call} onDraftCriteria={() => setShowResults(true)} />
+      {showResults && <CriteriaResults call={call} onBack={() => setShowResults(false)} />}
+    </Stack>
+  );
+
+  // With Context Lab on, there are two tabs, as in docs/ui-ux-user-flows.md. Both stay mounted, so
+  // each keeps its place. With it off, one tab would be pointless, so Grill My Ticket shows alone.
+  // The final panel layout is open gap G13 and FE-01 (#32), which may replace this.
   return (
-    <Stack space="space.150">
-      <Button onClick={runCheck} isDisabled={checking}>
-        {checking ? 'Checking sources…' : 'Check source access'}
-      </Button>
-      {result && !result.ok && <Text>{result.error.message}</Text>}
-      {result?.ok && (
-        <>
-          <Heading size="small">Jira issue</Heading>
-          <Text>{jira.data.summary}</Text>
-          <Text>{jira.data.status} · Updated {jira.data.updated}</Text>
-          <Text>{jira.data.description || 'No description text.'}</Text>
-          <Heading size="small">Confluence page</Heading>
-          {confluence.status === 'verified' ? (
-            <>
-              <Text>{confluence.data.title}</Text>
-              <Text>{confluence.data.body || 'No page text.'}</Text>
-            </>
-          ) : <Text>{sourceMessages[confluence.status]}</Text>}
-          <Heading size="small">Linked development metadata</Heading>
-          <Text>
-            {development.status === 'verified'
-              ? `GitHub pull request or commit links found in Jira: ${development.data}`
-              : sourceMessages[development.status]}
-          </Text>
-          <Heading size="small">Repository files</Heading>
-          <Text>{sourceMessages[repositoryFiles.status]}</Text>
-        </>
+    <Stack space="space.200">
+      {USE_MOCK && (
+        <Text size="small" color="color.text.subtle">
+          Preview with sample data. No AI is connected, and progress is saved only in this browser.
+        </Text>
+      )}
+      {SHOW_CONTEXT_LAB ? (
+        <Tabs id="grill-lab-tabs">
+          <TabList>
+            <Tab>Grill My Ticket</Tab>
+            <Tab>Context Lab</Tab>
+          </TabList>
+          <TabPanel>
+            <Box paddingBlockStart="space.200">{grillMyTicket}</Box>
+          </TabPanel>
+          <TabPanel>
+            <Box paddingBlockStart="space.200">
+              <ContextLab call={call} />
+            </Box>
+          </TabPanel>
+        </Tabs>
+      ) : (
+        grillMyTicket
       )}
     </Stack>
   );
-}
-
-function App() {
-  const context = useProductContext();
-  if (!context) {
-    return <Text>Loading Jira context…</Text>;
-  }
-  const issueKey = context.extension?.issue?.key;
-  return issueKey
-    ? <SourceCheck key={`${context.cloudId}:${context.accountId}:${issueKey}`} />
-    : <Text>Jira issue context is unavailable.</Text>;
-}
+};
 
 ForgeReconciler.render(
   <React.StrictMode>
     <App />
-  </React.StrictMode>,
+  </React.StrictMode>
 );

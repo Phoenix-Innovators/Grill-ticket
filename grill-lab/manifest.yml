@@ -5,24 +5,48 @@ modules:
       resolver:
         function: resolver
       render: native
-      title: Grill Lab
+      # Defaults to "Grill Lab". Set PANEL_TITLE to label a personal environment (see README).
+      title: ${PANEL_TITLE}
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  sql:
+    - key: main
+      engine: mysql
+  consumer:
+    - key: schema-migration-consumer
+      queue: schema-migration-queue
+      function: run-migration-consumer
+  trigger:
+    - key: schema-migration-install-trigger
+      function: enqueue-migration
+      events:
+        - avi:forge:installed:app
+        - avi:forge:upgraded:app
+  scheduledTrigger:
+    - key: schema-migration-hourly-check
+      function: migration-hourly-check
+      interval: hour
   function:
     - key: resolver
       handler: index.handler
+    - key: run-migration-consumer
+      handler: db/handlers.runMigrationConsumer
+      timeoutSeconds: 900
+    - key: enqueue-migration
+      handler: db/handlers.enqueueMigration
+    - key: migration-hourly-check
+      handler: db/handlers.scheduledMigrationCheck
 resources:
   - key: main
     path: src/frontend/index.jsx
 permissions:
   scopes:
+    - storage:app
     - read:jira-work
-    - read:page:confluence
+environment:
+  variables:
+    - key: PANEL_TITLE
+      default: Grill Lab
 app:
-  compatibility:
-    jira:
-      required: true
-    confluence:
-      required: false
   runtime:
     name: nodejs24.x
     memoryMB: 256

@@ -1,22 +1,19 @@
-// Keep denied and missing sources indistinguishable. Never read error bodies,
-// which can include the requested source's title, URL, or identifier.
-async function readSource(request, project) {
-  try {
-    const response = await request();
-    if ([401, 403, 404].includes(response.status)) {
-      return { status: 'unavailable' };
-    }
-    if (!response.ok) {
-      return { status: 'unavailable' };
-    }
+import { createSourceRecord } from '../sources/source-record.mjs';
 
-    return { status: 'verified', data: project(await response.json()) };
-  } catch {
-    return { status: 'unavailable' };
-  }
+function failure(code, message, retryable = false) {
+  return { ok: false, error: { code, message, retryable } };
 }
 
-// Extract text only. Links, macros and media are never rendered or fetched.
+function accessDenied() {
+  return failure('ACCESS_DENIED', 'Jira issue access could not be confirmed.');
+}
+
+function unavailable() {
+  return failure('SOURCE_UNAVAILABLE', 'The Jira issue could not be read. Try again.', true);
+}
+
+// Jira descriptions are Atlassian Document Format. Read text and line breaks
+// without dereferencing links or returning attributes, such as mention IDs.
 function documentText(node) {
   if (node?.type === 'text' && typeof node.text === 'string') {
     return node.text;
@@ -30,77 +27,65 @@ function documentText(node) {
     : text;
 }
 
-function jiraFields({ fields }) {
-  if (typeof fields?.summary !== 'string' || typeof fields.status?.name !== 'string'
-      || typeof fields.updated !== 'string'
-      || (fields.description !== null && fields.description?.type !== 'doc')) {
+function normalizeIssue({ id, fields }) {
+  const issueStatus = fields?.status?.name;
+  const description = fields?.description;
+  if (typeof id !== 'string' || !/^\d+$/.test(id)
+      || typeof fields?.summary !== 'string' || !fields.summary.trim()
+      || typeof issueStatus !== 'string' || !issueStatus.trim()
+      || (description !== null && (description?.type !== 'doc' || !Array.isArray(description.content)))) {
     throw new Error('Unexpected Jira response');
   }
+
   return {
-    summary: fields.summary,
-    description: documentText(fields.description).trim().slice(0, 12000),
-    status: fields.status.name,
-    updated: fields.updated,
+    ...createSourceRecord({
+      id: `jira-${id}`,
+      type: 'jira_issue',
+      status: 'verified',
+      title: fields.summary,
+      version: typeof fields.updated === 'string' && fields.updated.trim() ? fields.updated : undefined,
+      content: documentText(description).trim(),
+    }),
+    issueStatus,
   };
 }
 
-function confluenceFields(page) {
-  const body = JSON.parse(page.body?.atlas_doc_format?.value);
-  if (typeof page.title !== 'string' || body?.type !== 'doc') {
-    throw new Error('Unexpected Confluence response');
-  }
-  return { title: page.title, body: documentText(body).trim().slice(0, 12000) };
+// Accept only Forge resolver context. A fresh asUser read is the permission
+// check on every call. Session-level edit and ownership rules belong to #64.
+export function createJiraIssueReader(api, route) {
+  return async function readJiraIssueSource(context) {
+    const issueKey = context?.extension?.issue?.key;
+    if (typeof context?.accountId !== 'string' || !context.accountId
+        || typeof context.installContext !== 'string' || !context.installContext
+        || typeof issueKey !== 'string' || !/^[A-Z][A-Z0-9_]*-\d+$/.test(issueKey)) {
+      return accessDenied();
+    }
+
+    try {
+      const response = await api.asUser().requestJira(
+        route`/rest/api/3/issue/${issueKey}?fields=summary,description,status,updated`,
+      );
+      if ([401, 403, 404].includes(response.status)) {
+        return accessDenied();
+      }
+      if (!response.ok) {
+        return unavailable();
+      }
+      return { ok: true, data: normalizeIssue(await response.json()) };
+    } catch (error) {
+      // Forge can throw for a missing user grant instead of returning a 401.
+      return error?.name === 'NEEDS_AUTHENTICATION_ERR' ? accessDenied() : unavailable();
+    }
+  };
 }
 
-function githubLinkCount(links) {
-  // These are Jira remote links, which may have been added manually. Count
-  // GitHub PR/commit links without exposing their titles or destination details.
-  return links.filter((link) => {
-    const url = link?.object?.url;
-    return typeof url === 'string'
-      && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:pull\/[1-9]\d*|commit\/[a-f\d]+)\/?(?:[?#].*)?$/i.test(url);
-  }).length;
-}
-
-function failure(code, message) {
-  return { ok: false, error: { code, message, retryable: false } };
-}
-
-export async function checkSources({ context, payload }, { readIssue, readLinks, readPage, pageId }) {
+export async function checkSources({ context, payload }, readJiraIssueSource) {
   if (payload !== undefined && (
     !payload || typeof payload !== 'object' || Array.isArray(payload) || Object.keys(payload).length
   )) {
     return failure('INVALID_INPUT', 'This operation takes no input.');
   }
 
-  const issueKey = context?.extension?.issue?.key;
-  if (!context?.accountId || !context.installContext
-      || typeof issueKey !== 'string' || !/^[A-Z][A-Z0-9_]*-\d+$/.test(issueKey)) {
-    return failure('ACCESS_DENIED', 'Jira issue access could not be confirmed.');
-  }
-
-  // Verify issue access first. A denied or inconclusive issue read must
-  // return no private sources and must not trigger reads of related sources.
-  const jira = await readSource(() => readIssue(issueKey), jiraFields);
-  if (jira.status !== 'verified') {
-    return failure('ACCESS_DENIED', 'Jira issue access could not be confirmed.');
-  }
-
-  const [development, confluence] = await Promise.all([
-    readSource(() => readLinks(issueKey), githubLinkCount),
-    typeof pageId === 'string' && /^[1-9]\d*$/.test(pageId)
-      ? readSource(() => readPage(pageId), confluenceFields)
-      : { status: 'not_checked' },
-  ]);
-  return {
-    ok: true,
-    data: {
-      sources: [
-        { id: 'jira-1', type: 'jira_issue', ...jira },
-        { id: 'confluence-1', type: 'confluence_page', ...confluence },
-        { id: 'development-1', type: 'development_links', ...development },
-        { id: 'code-1', type: 'repo_file', status: 'not_connected' },
-      ],
-    },
-  };
+  const result = await readJiraIssueSource(context);
+  return result.ok ? { ok: true, data: { sources: [result.data] } } : result;
 }
