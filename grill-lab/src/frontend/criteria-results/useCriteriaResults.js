@@ -61,7 +61,8 @@ export const useCriteriaResults = (call, { pollMs = 1000, maxPolls = 90 } = {}) 
         try {
             await work();
         } catch (caught) {
-            setError({ ...toScreenError(caught), action });
+            // A failure while writing results is a 'write' failure, even when it happened while opening.
+      setError({ ...toScreenError(caught), action: (caught && caught.action) || action });
         } finally {
             locked.current = false;
             setBusy(null);
@@ -101,7 +102,14 @@ export const useCriteriaResults = (call, { pollMs = 1000, maxPolls = 90 } = {}) 
             setPhase('ready');
 
             // Ask the AI only when nothing is saved yet, and only for someone who can edit the ticket.
-            if (!saved && panel.canEdit && panelSessionId) await writeResults(panelSessionId);
+            if (!saved && panel.canEdit && panelSessionId) {
+        try {
+          await writeResults(panelSessionId);
+        } catch (caught) {
+          // Marked as 'write' so the screen offers Try again.
+          throw { ...toScreenError(caught), action: 'write' };
+        }
+      }
         });
 
     useEffect(() => {
