@@ -48,11 +48,12 @@ const App = () => {
 
   if (!call) return <Spinner label="Loading Grill Lab" />;
 
-  // Each screen loads its saved work when it opens, so switching back and forth loses nothing.
-  const grillMyTicket = showResults ? (
-    <CriteriaResults call={call} onBack={() => setShowResults(false)} />
-  ) : (
-    <GrillSession call={call} onDraftCriteria={() => setShowResults(true)} />
+  // The Grill session stays on screen while results are open, so unsent answers are never lost.
+  const grillMyTicket = (
+    <Stack space="space.200">
+      <GrillSession call={call} onDraftCriteria={() => setShowResults(true)} />
+      {showResults && <CriteriaResults call={call} onBack={() => setShowResults(false)} />}
+    </Stack>
   );
 
   // With Context Lab on, there are two tabs, as in docs/ui-ux-user-flows.md. Both stay mounted, so

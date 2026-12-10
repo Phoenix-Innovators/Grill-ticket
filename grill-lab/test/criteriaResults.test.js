@@ -121,6 +121,8 @@ test('a failed AI call keeps the Grill session, and Try again works', async () =
     const { screen } = await openScreen(world());
 
     assert.equal(screen().error.code, 'AI_FAILED');
+    // 'write' is what makes the screen show Try again.
+    assert.equal(screen().error.action, 'write');
     assert.equal(screen().results, null);
     assert.equal((await world()('session.get', { sessionId })).ok, true);
 

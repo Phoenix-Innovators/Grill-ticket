@@ -13,13 +13,13 @@ const ERROR_HELP = {
  * read-only. Editing and approving come in v2.
  *
  * @param {Function} call Sends one backend operation (mock or real)
- * @param {Function} onBack Returns to the Grill session
+ * @param {Function} onBack Hides the results
  */
 export const CriteriaResults = ({ call, onBack }) => {
     const { phase, canEdit, sessionId, results, busy, error, open, retry } = useCriteriaResults(call);
     const isBusy = Boolean(busy);
 
-    const backButton = <Button appearance="subtle" isDisabled={isBusy} onClick={onBack}>Back to questions</Button>;
+    const backButton = <Button appearance="subtle" isDisabled={isBusy} onClick={onBack}>Hide results</Button>;
 
     const errorPanel = error && (
         <Box role="alert">
