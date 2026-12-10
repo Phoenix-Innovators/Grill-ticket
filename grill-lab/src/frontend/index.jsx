@@ -4,7 +4,9 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { invoke, view } from '@forge/bridge';
 import { ContextLab } from './context-lab/ContextLab';
+import { CriteriaResults } from './criteria-results/CriteriaResults';
 import { GrillSession } from './grill-session/GrillSession';
+import { createMockCriteriaBackend } from './mock/mockCriteriaBackend';
 import { createBrowserStorage, createMockGrillBackend } from './mock/mockGrillBackend';
 import { createMockGuidanceBackend } from './mock/mockGuidanceBackend';
 import { useBackend } from './useBackend';
@@ -17,17 +19,19 @@ const SHOW_CONTEXT_LAB = false;
 
 const createCall = ({ accountId, extension }) => {
   if (!USE_MOCK) return (operation, payload) => invoke(operation, payload);
-  // One saved mock session and one saved guidance per person and ticket.
+  // One saved mock session, results and guidance per person and ticket.
   const key = `grill-lab-mock:${accountId}:${extension.issue.id}`;
   const grill = createMockGrillBackend({ storage: createBrowserStorage(key) });
-  return createMockGuidanceBackend({ base: grill, storage: createBrowserStorage(`${key}:guidance`) });
+  const criteria = createMockCriteriaBackend({ base: grill, storage: createBrowserStorage(`${key}:criteria`) });
+  return createMockGuidanceBackend({ base: criteria, storage: createBrowserStorage(`${key}:guidance`) });
 };
 
 const getContext = () => view.getContext();
 
 const App = () => {
   const { call, failed, retry } = useBackend(getContext, createCall);
-  const [showDraftNote, setShowDraftNote] = useState(false);
+  // Grill My Ticket shows either the Grill session or its results.
+  const [showResults, setShowResults] = useState(false);
 
   if (failed) {
     return (
@@ -44,17 +48,11 @@ const App = () => {
 
   if (!call) return <Spinner label="Loading Grill Lab" />;
 
-  const grillMyTicket = (
-    <Stack space="space.200">
-      <GrillSession call={call} onDraftCriteria={() => setShowDraftNote(true)} />
-      {showDraftNote && (
-        <Box role="status">
-          <SectionMessage title="Criteria drafting isn't built yet">
-            <Text>It will open here. Your Grill session is still saved.</Text>
-          </SectionMessage>
-        </Box>
-      )}
-    </Stack>
+  // Each screen loads its saved work when it opens, so switching back and forth loses nothing.
+  const grillMyTicket = showResults ? (
+    <CriteriaResults call={call} onBack={() => setShowResults(false)} />
+  ) : (
+    <GrillSession call={call} onDraftCriteria={() => setShowResults(true)} />
   );
 
   // With Context Lab on, there are two tabs, as in docs/ui-ux-user-flows.md. Both stay mounted, so
