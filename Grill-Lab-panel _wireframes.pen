@@ -3988,6 +3988,55 @@
               "fontFamily": "Inter",
               "fontSize": 18,
               "fontWeight": "normal"
+            },
+            {
+              "type": "frame",
+              "id": "ultaE",
+              "x": 985,
+              "y": 802,
+              "name": "Screen refs: Show saved work",
+              "layout": "vertical",
+              "gap": 6,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "Q2Pp4Y",
+                  "name": "Screen Tag",
+                  "height": 26,
+                  "fill": "#E9F2FE",
+                  "cornerRadius": 13,
+                  "stroke": "#1868DB",
+                  "strokeWidth": 1,
+                  "gap": 6,
+                  "padding": [
+                    0,
+                    10
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "L27dJ1",
+                      "name": "Screen Tag Icon",
+                      "width": 14,
+                      "height": 14,
+                      "icon": "panel-right",
+                      "library": "lucide",
+                      "fill": "#1558BC"
+                    },
+                    {
+                      "type": "text",
+                      "id": "CO5J3",
+                      "name": "Screen Tag Label",
+                      "fill": "#1558BC",
+                      "content": "High-fi 08 · Resume",
+                      "fontFamily": "Inter",
+                      "fontSize": 13,
+                      "fontWeight": "600"
+                    }
+                  ]
+                }
+              ]
             }
           ]
         },
@@ -5237,6 +5286,93 @@
               "fontFamily": "Inter",
               "fontSize": 18,
               "fontWeight": "normal"
+            },
+            {
+              "type": "frame",
+              "id": "FR0PT",
+              "x": 1180,
+              "y": 232,
+              "name": "Screen refs: Start or resume",
+              "layout": "vertical",
+              "gap": 6,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "TUBWn",
+                  "name": "Screen Tag",
+                  "height": 26,
+                  "fill": "#E9F2FE",
+                  "cornerRadius": 13,
+                  "stroke": "#1868DB",
+                  "strokeWidth": 1,
+                  "gap": 6,
+                  "padding": [
+                    0,
+                    10
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "LrJf3",
+                      "name": "Screen Tag Icon",
+                      "width": 14,
+                      "height": 14,
+                      "icon": "panel-right",
+                      "library": "lucide",
+                      "fill": "#1558BC"
+                    },
+                    {
+                      "type": "text",
+                      "id": "Eq7UK",
+                      "name": "Screen Tag Label",
+                      "fill": "#1558BC",
+                      "content": "High-fi 08 · Resume",
+                      "fontFamily": "Inter",
+                      "fontSize": 13,
+                      "fontWeight": "600"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "De4oa",
+                  "name": "Screen Tag",
+                  "height": 26,
+                  "fill": "#E9F2FE",
+                  "cornerRadius": 13,
+                  "stroke": "#1868DB",
+                  "strokeWidth": 1,
+                  "gap": 6,
+                  "padding": [
+                    0,
+                    10
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "NLLVR",
+                      "name": "Screen Tag Icon",
+                      "width": 14,
+                      "height": 14,
+                      "icon": "panel-right",
+                      "library": "lucide",
+                      "fill": "#1558BC"
+                    },
+                    {
+                      "type": "text",
+                      "id": "OU6CU",
+                      "name": "Screen Tag Label",
+                      "fill": "#1558BC",
+                      "content": "High-fi 10 · No edit access (note 5)",
+                      "fontFamily": "Inter",
+                      "fontSize": 13,
+                      "fontWeight": "600"
+                    }
+                  ]
+                }
+              ]
             }
           ]
         },
@@ -6278,6 +6414,55 @@
               "fontFamily": "Inter",
               "fontSize": 18,
               "fontWeight": "normal"
+            },
+            {
+              "type": "frame",
+              "id": "pxZBm",
+              "x": 1301,
+              "y": 1447,
+              "name": "Screen refs: Approved version N",
+              "layout": "vertical",
+              "gap": 6,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "WWN4x",
+                  "name": "Screen Tag",
+                  "height": 26,
+                  "fill": "#E9F2FE",
+                  "cornerRadius": 13,
+                  "stroke": "#1868DB",
+                  "strokeWidth": 1,
+                  "gap": 6,
+                  "padding": [
+                    0,
+                    10
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "sns7t",
+                      "name": "Screen Tag Icon",
+                      "width": 14,
+                      "height": 14,
+                      "icon": "panel-right",
+                      "library": "lucide",
+                      "fill": "#1558BC"
+                    },
+                    {
+                      "type": "text",
+                      "id": "d7uaDQ",
+                      "name": "Screen Tag Label",
+                      "fill": "#1558BC",
+                      "content": "High-fi 09 · Approved",
+                      "fontFamily": "Inter",
+                      "fontSize": 13,
+                      "fontWeight": "600"
+                    }
+                  ]
+                }
+              ]
             }
           ]
         },
@@ -17555,6 +17740,950 @@
               "textGrowth": "fixed-width",
               "width": "fill_container",
               "content": "Wide panel. Header is one row, so the freshness label sits next to Sources. Current only shows in the header. Hidden also hides Sources.",
+              "lineHeight": 1.4,
+              "fontFamily": "$font.family.body",
+              "fontSize": 12,
+              "fontWeight": "normal"
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "F92CW1",
+          "x": 3080,
+          "y": 1783,
+          "name": "08 · Resume saved work",
+          "width": 360,
+          "layout": "vertical",
+          "gap": 12,
+          "children": [
+            {
+              "type": "text",
+              "id": "ntYCN",
+              "name": "Screen Caption",
+              "fill": "$color.text.subtlest",
+              "content": "08 · RESUME SAVED WORK",
+              "fontFamily": "$font.family.body",
+              "fontSize": 11,
+              "fontWeight": "700",
+              "letterSpacing": 0.5
+            },
+            {
+              "type": "frame",
+              "id": "X3Cq3",
+              "name": "Panel",
+              "clip": true,
+              "width": "fill_container",
+              "fill": "$elevation.surface",
+              "cornerRadius": "$radius.medium",
+              "stroke": "$color.border",
+              "strokeWidth": 1,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "J2LeS",
+                  "type": "ref",
+                  "ref": "J2WqA",
+                  "name": "Header",
+                  "width": "fill_container",
+                  "descendants": {
+                    "IgKIw": {
+                      "variant": {
+                        "State": "None"
+                      }
+                    },
+                    "IgKIw/Idei7": {
+                      "icon": "save"
+                    },
+                    "IgKIw/S7GpsU": {
+                      "content": "Saved work"
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "mOrGn",
+                  "name": "Tabs",
+                  "width": "fill_container",
+                  "padding": [
+                    0,
+                    8
+                  ],
+                  "children": [
+                    {
+                      "id": "QyLQb",
+                      "type": "ref",
+                      "ref": "HgArZ",
+                      "name": "Grill My Ticket Tab",
+                      "width": "fill_container",
+                      "variant": {
+                        "State": "Selected"
+                      },
+                      "descendants": {
+                        "ZFjsv": {
+                          "content": "Grill My Ticket"
+                        },
+                        "CWBXD": {
+                          "content": "Paused"
+                        }
+                      }
+                    },
+                    {
+                      "id": "BR2bF",
+                      "type": "ref",
+                      "ref": "HgArZ",
+                      "name": "Context Lab Tab",
+                      "width": "fill_container",
+                      "variant": {
+                        "State": "Default"
+                      },
+                      "descendants": {
+                        "Ndzm3": {
+                          "content": "Context Lab"
+                        },
+                        "PQgAv": {
+                          "content": "Not started"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "NJImk",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 16,
+                  "padding": [
+                    20,
+                    16
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "nwQnN",
+                      "name": "Title Row",
+                      "width": "fill_container",
+                      "gap": 8,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "SjZk5",
+                          "name": "Title",
+                          "fill": "$color.text",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Pick up where you left off",
+                          "lineHeight": 1.2,
+                          "fontFamily": "$font.family.body",
+                          "fontSize": 20,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "id": "vhqv3",
+                          "type": "ref",
+                          "ref": "WnQtl",
+                          "name": "Paused Status",
+                          "variant": {
+                            "Appearance": "Default"
+                          },
+                          "descendants": {
+                            "Pff4m": {
+                              "content": "PAUSED"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "O4MAQ",
+                      "name": "Progress",
+                      "fill": "$color.text.subtlest",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "Paused by you on 3 Dec · 2 answered · 1 skipped",
+                      "lineHeight": 1.33,
+                      "fontFamily": "$font.family.body",
+                      "fontSize": 12,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "THSZ1",
+                      "name": "Next Question",
+                      "width": "fill_container",
+                      "fill": "$elevation.surface.sunken",
+                      "cornerRadius": "$radius.medium",
+                      "layout": "vertical",
+                      "gap": 4,
+                      "padding": 12,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "rVsCs",
+                          "name": "Next Question Label",
+                          "fill": "$color.text.subtlest",
+                          "content": "You stopped at",
+                          "fontFamily": "$font.family.body",
+                          "fontSize": 12,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "type": "text",
+                          "id": "bp0X0",
+                          "name": "Next Question Text",
+                          "fill": "$color.text",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "If the recommended model is unavailable, what should happen next?",
+                          "lineHeight": 1.43,
+                          "fontFamily": "$font.family.body",
+                          "fontSize": 14,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "z9rOI",
+                      "type": "ref",
+                      "ref": "dmTka",
+                      "name": "Resume Button",
+                      "variant": {
+                        "Appearance": "Primary"
+                      },
+                      "width": "fill_container",
+                      "descendants": {
+                        "nHLap": {
+                          "content": "Resume Grill session"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "w1Fgq",
+                      "name": "Your Review",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 4,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "v8qwao",
+                          "name": "Review Heading",
+                          "fill": "$color.text.subtle",
+                          "content": "Saved so far",
+                          "fontFamily": "$font.family.body",
+                          "fontSize": 12,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "id": "l6GdH",
+                          "type": "ref",
+                          "ref": "WJXIe",
+                          "name": "Answered Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "IArhX": {
+                              "content": "Answered"
+                            },
+                            "HKIJD": {
+                              "content": "2"
+                            }
+                          }
+                        },
+                        {
+                          "id": "EUJN7",
+                          "type": "ref",
+                          "ref": "WJXIe",
+                          "name": "Skipped Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "IArhX": {
+                              "content": "Skipped"
+                            },
+                            "HKIJD": {
+                              "content": "1"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "WoYsB",
+                      "name": "Privacy Note",
+                      "fill": "$color.text.subtlest",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "Only you can see this saved work. Nothing is shared until criteria are approved.",
+                      "lineHeight": 1.33,
+                      "fontFamily": "$font.family.body",
+                      "fontSize": 12,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "id": "G7IZrB",
+              "name": "Screen Note",
+              "fill": "$color.text.subtlest",
+              "textGrowth": "fixed-width",
+              "width": "fill_container",
+              "content": "Shown only after ticket access is confirmed. Resume returns to the exact question. Progress shows counts only, and skipped questions stay unresolved.",
+              "lineHeight": 1.4,
+              "fontFamily": "$font.family.body",
+              "fontSize": 12,
+              "fontWeight": "normal"
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "cw55l",
+          "x": 3520,
+          "y": 1783,
+          "name": "09 · Approved (editor)",
+          "width": 360,
+          "layout": "vertical",
+          "gap": 12,
+          "children": [
+            {
+              "type": "text",
+              "id": "H87Uk",
+              "name": "Screen Caption",
+              "fill": "$color.text.subtlest",
+              "content": "09 · APPROVED (EDITOR)",
+              "fontFamily": "$font.family.body",
+              "fontSize": 11,
+              "fontWeight": "700",
+              "letterSpacing": 0.5
+            },
+            {
+              "type": "frame",
+              "id": "SQcOc",
+              "name": "Panel",
+              "clip": true,
+              "width": "fill_container",
+              "fill": "$elevation.surface",
+              "cornerRadius": "$radius.medium",
+              "stroke": "$color.border",
+              "strokeWidth": 1,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "OZiyY",
+                  "type": "ref",
+                  "ref": "J2WqA",
+                  "name": "Header",
+                  "width": "fill_container",
+                  "descendants": {
+                    "IgKIw": {
+                      "variant": {
+                        "State": "Current"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "oyOsm",
+                  "name": "Tabs",
+                  "width": "fill_container",
+                  "padding": [
+                    0,
+                    8
+                  ],
+                  "children": [
+                    {
+                      "id": "fqqPk",
+                      "type": "ref",
+                      "ref": "HgArZ",
+                      "name": "Grill My Ticket Tab",
+                      "width": "fill_container",
+                      "variant": {
+                        "State": "Selected"
+                      },
+                      "descendants": {
+                        "ZFjsv": {
+                          "content": "Grill My Ticket"
+                        },
+                        "CWBXD": {
+                          "content": "Approved v1"
+                        }
+                      }
+                    },
+                    {
+                      "id": "GSCE5",
+                      "type": "ref",
+                      "ref": "HgArZ",
+                      "name": "Context Lab Tab",
+                      "width": "fill_container",
+                      "variant": {
+                        "State": "Default"
+                      },
+                      "descendants": {
+                        "Ndzm3": {
+                          "content": "Context Lab"
+                        },
+                        "PQgAv": {
+                          "content": "Not started"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "QENDp",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 16,
+                  "padding": [
+                    20,
+                    16
+                  ],
+                  "children": [
+                    {
+                      "id": "DDTLO",
+                      "type": "ref",
+                      "ref": "U0tq0n",
+                      "name": "Approved Message",
+                      "width": "fill_container",
+                      "variant": {
+                        "Appearance": "Success"
+                      },
+                      "descendants": {
+                        "R98bo": {
+                          "content": "Criteria approved"
+                        },
+                        "FZDOd": {
+                          "content": "Saved to the ticket. Anyone who can view PI-42 now sees version 1."
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "ONAin",
+                      "name": "Title Row",
+                      "width": "fill_container",
+                      "gap": 8,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "TqMZc",
+                          "name": "Title",
+                          "fill": "$color.text",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Acceptance criteria",
+                          "lineHeight": 1.2,
+                          "fontFamily": "$font.family.body",
+                          "fontSize": 20,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "id": "N0jf7",
+                          "type": "ref",
+                          "ref": "WnQtl",
+                          "name": "Approved Status",
+                          "variant": {
+                            "Appearance": "Success"
+                          },
+                          "descendants": {
+                            "pFsMj": {
+                              "content": "APPROVED V1"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "q5gbt",
+                      "name": "Approved By",
+                      "fill": "$color.text.subtlest",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "Approved by you on 4 Dec.",
+                      "lineHeight": 1.33,
+                      "fontFamily": "$font.family.body",
+                      "fontSize": 12,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "bvWaU",
+                      "name": "Criteria List",
+                      "clip": true,
+                      "width": "fill_container",
+                      "cornerRadius": "$radius.medium",
+                      "stroke": "$color.border",
+                      "strokeWidth": 1,
+                      "layout": "vertical",
+                      "children": [
+                        {
+                          "id": "eBFFT",
+                          "type": "ref",
+                          "ref": "J6QL5k",
+                          "name": "Criterion 1",
+                          "width": "fill_container",
+                          "strokeWidth": {
+                            "bottom": 1
+                          },
+                          "padding": [
+                            10,
+                            12
+                          ],
+                          "descendants": {
+                            "NGSG2": {
+                              "content": "1."
+                            },
+                            "B5hFPq": {
+                              "content": "The user can request a model recommendation from the ticket."
+                            },
+                            "mmV8h": {
+                              "enabled": false
+                            }
+                          }
+                        },
+                        {
+                          "id": "ylL8o",
+                          "type": "ref",
+                          "ref": "J6QL5k",
+                          "name": "Criterion 2",
+                          "width": "fill_container",
+                          "strokeWidth": 0,
+                          "padding": [
+                            10,
+                            12
+                          ],
+                          "descendants": {
+                            "NGSG2": {
+                              "content": "2."
+                            },
+                            "B5hFPq": {
+                              "content": "The app explains the recommendation using capability and cost information."
+                            },
+                            "mmV8h": {
+                              "enabled": false
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "BNjQS",
+                      "type": "ref",
+                      "ref": "WJXIe",
+                      "name": "Open Decisions Row",
+                      "width": "fill_container",
+                      "descendants": {
+                        "IArhX": {
+                          "content": "Open decisions"
+                        },
+                        "HKIJD": {
+                          "content": "1"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "h0yQ7t",
+                      "name": "Actions",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 8,
+                      "children": [
+                        {
+                          "id": "EzCGT",
+                          "type": "ref",
+                          "ref": "dmTka",
+                          "name": "Open Context Lab Button",
+                          "variant": {
+                            "Appearance": "Primary"
+                          },
+                          "width": "fill_container",
+                          "descendants": {
+                            "nHLap": {
+                              "content": "Open Context Lab"
+                            },
+                            "Cin7q": {
+                              "enabled": true,
+                              "icon": "arrow-right"
+                            }
+                          }
+                        },
+                        {
+                          "id": "ZLAmZ",
+                          "type": "ref",
+                          "ref": "dmTka",
+                          "name": "Edit Again Button",
+                          "variant": {
+                            "Appearance": "Default"
+                          },
+                          "width": "fill_container",
+                          "descendants": {
+                            "y5XWBj": {
+                              "enabled": true,
+                              "icon": "pencil"
+                            },
+                            "UEASk": {
+                              "content": "Edit again"
+                            }
+                          }
+                        },
+                        {
+                          "type": "text",
+                          "id": "hgSDF",
+                          "name": "Edit Again Note",
+                          "fill": "$color.text.subtlest",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Edit again opens a private draft. Version 1 stays on the ticket until you approve a new version.",
+                          "lineHeight": 1.33,
+                          "fontFamily": "$font.family.body",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "JN9ZV",
+                      "type": "ref",
+                      "ref": "WJXIe",
+                      "name": "History Row",
+                      "width": "fill_container",
+                      "descendants": {
+                        "IArhX": {
+                          "content": "History"
+                        },
+                        "HKIJD": {
+                          "content": "1 version"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "id": "hOq1H",
+              "name": "Screen Note",
+              "fill": "$color.text.subtlest",
+              "textGrowth": "fixed-width",
+              "width": "fill_container",
+              "content": "Success shows only after the server confirms the save. Open Context Lab is primary because guidance is no longer provisional. Approving again creates version 2 with a comparison and marks guidance Outdated.",
+              "lineHeight": 1.4,
+              "fontFamily": "$font.family.body",
+              "fontSize": 12,
+              "fontWeight": "normal"
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "vlNPQ",
+          "x": 3960,
+          "y": 1783,
+          "name": "10 · No edit access",
+          "width": 360,
+          "layout": "vertical",
+          "gap": 12,
+          "children": [
+            {
+              "type": "text",
+              "id": "ZV1tj",
+              "name": "Screen Caption",
+              "fill": "$color.text.subtlest",
+              "content": "10 · NO EDIT ACCESS",
+              "fontFamily": "$font.family.body",
+              "fontSize": 11,
+              "fontWeight": "700",
+              "letterSpacing": 0.5
+            },
+            {
+              "type": "frame",
+              "id": "WrMbO",
+              "name": "Panel",
+              "clip": true,
+              "width": "fill_container",
+              "fill": "$elevation.surface",
+              "cornerRadius": "$radius.medium",
+              "stroke": "$color.border",
+              "strokeWidth": 1,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "L0vdFw",
+                  "type": "ref",
+                  "ref": "J2WqA",
+                  "name": "Header",
+                  "width": "fill_container",
+                  "descendants": {
+                    "IgKIw": {
+                      "variant": {
+                        "State": "None"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "BMY9V",
+                  "name": "Tabs",
+                  "width": "fill_container",
+                  "padding": [
+                    0,
+                    8
+                  ],
+                  "children": [
+                    {
+                      "id": "oH2NU",
+                      "type": "ref",
+                      "ref": "HgArZ",
+                      "name": "Grill My Ticket Tab",
+                      "width": "fill_container",
+                      "variant": {
+                        "State": "Selected"
+                      },
+                      "descendants": {
+                        "ZFjsv": {
+                          "content": "Grill My Ticket"
+                        },
+                        "CWBXD": {
+                          "content": "Not started"
+                        }
+                      }
+                    },
+                    {
+                      "id": "kRV5s",
+                      "type": "ref",
+                      "ref": "HgArZ",
+                      "name": "Context Lab Tab",
+                      "width": "fill_container",
+                      "variant": {
+                        "State": "Default"
+                      },
+                      "descendants": {
+                        "Ndzm3": {
+                          "content": "Context Lab"
+                        },
+                        "PQgAv": {
+                          "content": "Not started"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "wXCqh",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 16,
+                  "padding": [
+                    20,
+                    16
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "n39N6V",
+                      "name": "Intro",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 4,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "JcpVH",
+                          "name": "Intro Title",
+                          "fill": "$color.text",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Clarify the work",
+                          "lineHeight": 1.2,
+                          "fontFamily": "$font.family.body",
+                          "fontSize": 20,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "type": "text",
+                          "id": "Tm0PZ",
+                          "name": "Intro Body",
+                          "fill": "$color.text.subtle",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Find gaps, question assumptions and draft clear acceptance criteria.",
+                          "lineHeight": 1.43,
+                          "fontFamily": "$font.family.body",
+                          "fontSize": 14,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "WwPzh",
+                      "type": "ref",
+                      "ref": "dmTka",
+                      "name": "Start Disabled",
+                      "variant": {
+                        "Appearance": "Disabled"
+                      },
+                      "width": "fill_container",
+                      "descendants": {
+                        "KLzvB": {
+                          "enabled": true,
+                          "icon": "lock"
+                        },
+                        "bZHbS": {
+                          "content": "Start needs edit access"
+                        }
+                      }
+                    },
+                    {
+                      "id": "jXJZo",
+                      "type": "ref",
+                      "ref": "U0tq0n",
+                      "name": "No Access Message",
+                      "width": "fill_container",
+                      "variant": {
+                        "Appearance": "Information"
+                      },
+                      "descendants": {
+                        "S35vVP": {
+                          "content": "You can view PI-42 but not edit it"
+                        },
+                        "Y1pYNV": {
+                          "content": "A Grill session ends in acceptance criteria saved to the ticket, so it needs edit access. Ask the assignee or a project admin if you need it."
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "A9ss9",
+                      "name": "Can Still Do",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 8,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "oFTYV",
+                          "name": "Can Still Do Heading",
+                          "fill": "$color.text.subtle",
+                          "content": "You can still",
+                          "fontFamily": "$font.family.body",
+                          "fontSize": 12,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "mgy8W",
+                          "name": "Context Lab Item",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "QPJ3K",
+                              "name": "Context Lab Item Icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "flask-conical",
+                              "library": "lucide",
+                              "fill": "$color.icon.information"
+                            },
+                            {
+                              "type": "text",
+                              "id": "l7OaA7",
+                              "name": "Context Lab Item Text",
+                              "fill": "$color.text",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "Get guidance in Context Lab. It's provisional until criteria are approved.",
+                              "lineHeight": 1.43,
+                              "fontFamily": "$font.family.body",
+                              "fontSize": 14,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "biHjw",
+                          "name": "Approved Item",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "JKS8W",
+                              "name": "Approved Item Icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "eye",
+                              "library": "lucide",
+                              "fill": "$color.icon.information"
+                            },
+                            {
+                              "type": "text",
+                              "id": "sN5Va",
+                              "name": "Approved Item Text",
+                              "fill": "$color.text",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "See approved criteria here, read-only, once an editor approves them.",
+                              "lineHeight": 1.43,
+                              "fontFamily": "$font.family.body",
+                              "fontSize": 14,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "ALCsb",
+                      "type": "ref",
+                      "ref": "dmTka",
+                      "name": "Open Context Lab Button",
+                      "variant": {
+                        "Appearance": "Default"
+                      },
+                      "width": "fill_container",
+                      "descendants": {
+                        "UEASk": {
+                          "content": "Open Context Lab"
+                        },
+                        "K0kCca": {
+                          "enabled": true,
+                          "icon": "arrow-right"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "id": "DxC24",
+              "name": "Screen Note",
+              "fill": "$color.text.subtlest",
+              "textGrowth": "fixed-width",
+              "width": "fill_container",
+              "content": "Replaces Start Grill session for people without edit access. The reason sits in the disabled button and the message, never color alone. No saved work is shown or started. Once criteria are approved, this tab shows them read-only (see 05).",
               "lineHeight": 1.4,
               "fontFamily": "$font.family.body",
               "fontSize": 12,
