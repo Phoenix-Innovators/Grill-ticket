@@ -1,0 +1,18 @@
+{
+  "ok": true,
+  "issue": {
+    "id": "10001",
+    "key": "DEMO-1",
+    "fields": {
+      "summary": "Fix login button",
+      "description": {
+        "type": "doc",
+        "content": [
+          { "type": "paragraph", "content": [{ "type": "text", "text": "The login button does nothing on click." }] }
+        ]
+      },
+      "status": { "name": "To Do" },
+      "updated": "2026-12-10T14:02:00.000Z"
+    }
+  }
+}
