@@ -30,13 +30,16 @@ export function fromJiraRead(result) {
   });
 }
 
-// Turn Jira's structured description (ADF) into plain text
+// Turn Jira's structured description (ADF) into plain text.
+// Block nodes (paragraphs, lists, list items) go on separate lines; line breaks are kept.
 export function adfToText(node) {
   if (!node) return '';
   if (typeof node === 'string') return node;
   if (node.type === 'text') return node.text ?? '';
-  const parts = (node.content ?? []).map(adfToText);
-  return node.type === 'doc' ? parts.join('\n') : parts.join('');
+  if (node.type === 'hardBreak') return '\n';
+  const children = node.content ?? [];
+  const hasBlocks = children.some((child) => child.content);
+  return children.map(adfToText).join(hasBlocks ? '\n' : '');
 }
 
 // PENDING #34 APPROVAL. Rules below are the proposed version.
