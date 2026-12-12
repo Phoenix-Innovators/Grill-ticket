@@ -77,7 +77,7 @@ States: `queued`, `running`, `succeeded`, `failed`, `unconfirmed`.
 
 1. Save the job record, then queue it.
 2. The worker checks the job, access, limits and deletion marker before calling the AI.
-3. It validates the output against [ai-response.schema.json](ai-response.schema.json) and the extra checks, then saves it.
+3. It validates the output against [ai-response.schema.json](../grill-lab/src/ai/ai-response.schema.json) and the extra checks, then saves it.
 4. The screen calls `job.status` until the job finishes. The app keeps its own job record.
 
 ## Operations
