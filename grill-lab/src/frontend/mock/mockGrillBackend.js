@@ -11,9 +11,11 @@ import { MOCK_QUESTIONS } from './mockQuestions.js';
  *   #conflict      someone else saved a newer version
  *   #ai-failed     the answer is saved, but there is no next question
  *   #unconfirmed   the answer is saved, but the AI result is unknown
+ *   #limit         Finish hits the daily AI limit (session stays active)
  *
  * Fields used here that the contract's samples do not show yet:
  *   question.why, answered[].text, and the session status "complete".
+ *   session.finish marks the session complete for the v1 Finish button (#136).
  */
 
 const AREAS = ['goal', 'behavior', 'dependencies', 'constraints', 'definition_of_done'];
@@ -25,6 +27,7 @@ const ERRORS = {
   SAVE_FAILED: ["Your change wasn't saved.", true],
   AI_FAILED: ["We couldn't create a response.", true],
   AI_UNCONFIRMED: ["We couldn't confirm the result.", false],
+  AI_LIMIT_REACHED: ['The daily AI limit has been reached. Your work is saved. Try again tomorrow.', false],
 };
 
 const errorFor = (code) => ({ code, message: ERRORS[code][0], retryable: ERRORS[code][1] });
@@ -178,6 +181,24 @@ export const createMockGrillBackend = ({ storage, delayMs = 400, jobMs = 1500, n
       state.session.status = 'paused';
       state.session.version += 1;
       return { status: 'paused', version: state.session.version };
+    },
+
+    // v1 Finish: close any open question as skipped, mark complete, keep all answers.
+    // Type #limit in any saved answer, then Finish, to try AI_LIMIT_REACHED once.
+    'session.finish': (payload) => {
+      const answeredText = state.session.questions
+        .filter((q) => q.status === 'answered')
+        .map((q) => q.answer || '')
+        .join('\n');
+      if (shouldFail('#limit', { answer: answeredText, requestId: payload.requestId })) {
+        return 'AI_LIMIT_REACHED';
+      }
+      state.session.questions.forEach((q) => {
+        if (q.status === 'open') q.status = 'skipped';
+      });
+      state.session.status = 'complete';
+      state.session.version += 1;
+      return { status: 'complete', version: state.session.version };
     },
 
     'job.status': ({ jobId }) => {

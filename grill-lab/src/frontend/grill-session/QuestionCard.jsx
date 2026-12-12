@@ -14,6 +14,7 @@ import { Disclosure } from './Disclosure';
 export const QuestionCard = ({
   question, isRevisit, initialAnswer, reply, busy,
   onDraftChange, onAnswer, onSkip, onPause, onCancelRevisit, onAskFollowUp,
+  showV2Controls = false,
 }) => {
   const [answer, setAnswer] = useState(initialAnswer);
   const [answerMissing, setAnswerMissing] = useState(false);
@@ -98,34 +99,36 @@ export const QuestionCard = ({
           </Stack>
         )}
 
-        <Stack space="space.050">
-          <Label labelFor="grill-follow-up">Ask about this question</Label>
-          <Textfield
-            key={followUpBox}
-            id="grill-follow-up"
-            name="grill-follow-up"
-            placeholder="e.g. What do you mean by this?"
-            isDisabled={action === 'followUp'}
-            onChange={(event) => setFollowUp(event.target.value)}
-          />
-          <Inline>
-            <LoadingButton
-              isLoading={action === 'followUp'}
-              isDisabled={isBusy || !followUp.trim()}
-              onClick={ask}
-            >
-              Ask
-            </LoadingButton>
-          </Inline>
-          {reply && (
-            <Box role="status" paddingBlockStart="space.100">
-              <Stack space="space.050">
-                <Text size="small" color="color.text.subtle">You asked: {reply.asked}</Text>
-                <Text>{reply.reply}</Text>
-              </Stack>
-            </Box>
-          )}
-        </Stack>
+        {showV2Controls && (
+          <Stack space="space.050">
+            <Label labelFor="grill-follow-up">Ask about this question</Label>
+            <Textfield
+              key={followUpBox}
+              id="grill-follow-up"
+              name="grill-follow-up"
+              placeholder="e.g. What do you mean by this?"
+              isDisabled={action === 'followUp'}
+              onChange={(event) => setFollowUp(event.target.value)}
+            />
+            <Inline>
+              <LoadingButton
+                isLoading={action === 'followUp'}
+                isDisabled={isBusy || !followUp.trim()}
+                onClick={ask}
+              >
+                Ask
+              </LoadingButton>
+            </Inline>
+            {reply && (
+              <Box role="status" paddingBlockStart="space.100">
+                <Stack space="space.050">
+                  <Text size="small" color="color.text.subtle">You asked: {reply.asked}</Text>
+                  <Text>{reply.reply}</Text>
+                </Stack>
+              </Box>
+            )}
+          </Stack>
+        )}
       </Stack>
     </Box>
   );
