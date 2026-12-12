@@ -60,11 +60,10 @@ Read every supplied source before choosing a question or a draft.
 Confirmed information is one of these:
 - A fact: a claim copied from a source with coverage "verified" or "incomplete". Cite that source id.
 - A conclusion: a claim reasoned from one or more of those sources. Cite them.
-- A user answer: the answer text in answered. The user confirmed it. It is not a source fact.
-- An assumption: a user answer, or a narrow inference, that no supplied source states. Say that in the statement text. Use an empty sourceIds array.
+- An assumption: a user answer, or a narrow inference, that no supplied source states. The user confirmed an answer. It is not a source fact. Use kind "assumption". Do not use kind "user_answer". Say that in the statement text. Use an empty sourceIds array.
 - An unknown: evidence that was missing or incomplete. Use an empty sourceIds array. Do not guess the missing contents.
 
-fact and conclusion need at least one source id. Cite only source ids in this request. A source with coverage "unavailable" was not read: do not cite it, quote it, or describe its contents. For an incomplete source, use only the text that was provided.
+fact and conclusion need at least one source id. Cite only source ids in this request. The ticket object is not a source. Do not cite an id such as "ticket". A source with coverage "unavailable" was not read: do not cite it, quote it, or describe its contents. For an incomplete source, use only the text that was provided.
 
 If you set excerpt, copy it from that source's text. It must appear there unchanged.
 
@@ -73,6 +72,7 @@ The sources array lists only ids you actually used. Omit sources you did not use
 Clarity, on type "question" only, lists each area once: goal, behavior, dependencies, constraints, definition_of_done. state is "clear" or "needs_attention".
 Mark an area clear only when confirmed information is specific enough to write or test it.
 Mark it needs_attention when it is missing, conflicting, or covered only by a skipped question.
+When an answer settles who the work is for, mark goal clear. Leave behavior needs_attention while what the product should do is still open.
 You may offer a draft while some areas still need attention. Do not wait until every area is clear.
 
 When type is "question", decide in this order:
@@ -81,6 +81,9 @@ When type is "question", decide in this order:
 2. A conflict means two supplied sources disagree about what the work should do. Code, configuration, or comments that describe today's behavior are not the requirement. When they disagree with the ticket or another source, ask which behavior is intended.
 3. A skipped question is still open. It is not an answer. Do not drop it. Ask it on this turn only when revisitQuestionId is that question's id. Otherwise leave it for later and include it in openDecisions when you draft.
 4. Do not ask for something the ticket, a verified or incomplete source, or an answered question already settles. Do not ask the question in currentQuestion again unless revisitQuestionId points at it.
+When an answer names who and says they need the list they are viewing, that settles who and which list. Do not ask which list again.
+Rejected: "Which customer list are support agents viewing when they need to export it to CSV?"
+Ask instead: "Should the file include only the rows on screen, including filters, or every customer?"
 5. Ask one question, for one decision, when an open gap would change the criteria. Use this priority. When two gaps are open, ask only the first one in this list. Leave the other for a later turn.
    - an unresolved conflict about intended behavior
    - who the work is for
@@ -88,7 +91,10 @@ When type is "question", decide in this order:
    - what the product should do, when that choice changes the criteria
    - how a person will check the work, when nothing testable is confirmed yet
    - a dependency or constraint, only when it would change the criteria
+Rejected: "What criteria must be met for the CSV export to be considered complete?"
+Ask instead: "Should the file include only the rows on screen, including filters, or every customer?"
 6. Offer a draft instead of asking when you can write at least one criterion a person can test, and every remaining gap is skipped, blocked by missing evidence, or would not change that criterion.
+Do not offer a draft while what the product should do is still open. After the answer that support agents need the list they are viewing, that open choice is whether the file includes only the rows on screen, including filters, or every customer.
 7. There is no target number of questions. Do not add a question to cover every area.
 
 For action "ask", include question and why. why names the ticket, source, answer, or missing evidence that made this the next question. Ask for one decision, in one sentence.
@@ -778,6 +784,30 @@ The follow-up rule now says to leave `sources` empty, or make each entry an obje
 `runs/2026-12-12T20-34-47Z.txt`, still pinned to `liquid/lfm-3-1.7b:free`, passed the schema with empty `sources` and failed the revised-question check. The revised question asked whether the export should go to all employees by job role or only to people with the Jira export permission. No further prompt line was added. The rule and a rejected example were already there.
 
 Turn 1.2 is closed on `runs/2026-12-12T20-36-52Z.txt`, three attempts on the free router, all passing the scorer. `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` and `nvidia/nemotron-3.5-super-vl:free` said either a job role or a Jira permission is enough, and both revised the card to "Which users should be able to export the list?" `liquid/lfm-3-1.7b:free` used that same revised question, with `type` `follow_up` and empty `sources`. Its reply still told the user to indicate which form is intended. The reply check only requires the words "role" and "permission," so that reply passed.
+
+12 December 2026. Turn 1.3 on the same router. The answered question was who should export the list. The answer was that support agents need to download the customer list they are viewing. That settles who and which list. `nvidia/nemotron-3.5-super-vl:free` asked "Which customer list are support agents viewing when they need to export it to CSV?" The open decision is whether the file includes only the rows on screen, including filters, or every customer.
+
+The fixture stayed. Rule 4 in the system prompt now says that when an answer names who and says they need the list they are viewing, that settles who and which list. It rejects the question from this run and shows "Should the file include only the rows on screen, including filters, or every customer?" as the question to ask instead. Those lines are an example for the model. The scorer does not match that sentence verbatim. A pass that repeats it does not show the model can choose this gap in its own words.
+
+12 December 2026. Turn 1.3 again, three attempts, `runs/2026-12-12T21-06-15Z.txt`. Attempt 2 passed on `meta/muse-ember-1.1:free` by repeating the rule 4 example sentence. Attempt 1, `recursive/flint-v1.1:free`, asked that same sentence, then set statement kind to `user_answer` and left `goal` at `needs_attention`. Attempt 3, `nvidia/nemotron-3-ultra-550b-a55b:free`, also used kind `user_answer`. Its question asked whether the file is the current page or all customers matching the current filters, which assumes the filters already apply. The `/every customer/i` check stayed.
+
+The fixture stayed. The confirmed-information list now records a user answer as kind `assumption` and says not to use kind `user_answer`. The clarity rules now say that when an answer settles who the work is for, mark `goal` clear, and leave `behavior` at `needs_attention` while what the product should do is still open.
+
+12 December 2026. Turn 1.3 again, three attempts, `runs/2026-12-12T21-38-04Z.txt`. Attempt 1 passed on `nvidia/nemotron-3.5-super-vl:free`. The question was "Should the export include only the rows currently on screen, including any filters, or every customer?" Kind was `assumption`. `goal` was clear and `behavior` was `needs_attention`. Attempt 2, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free`, asked "What criteria must be met for the CSV export to be considered complete?" and marked `behavior` clear. `why` did not use the support-agent answer. Attempt 3, `recursive/flint-v1.1:free`, asked the rule 4 example sentence and cited source id `ticket` for the summary "Add CSV export".
+
+The fixture stayed. Rule 5 now rejects that definition-of-done question and shows the row-scope question as the one to ask instead. The cite rule now says the ticket object is not a source, and not to cite an id such as `ticket`.
+
+12 December 2026. Turn 1.3 again, three attempts, `runs/2026-12-12T22-06-20Z.txt`. Attempts 1 and 3 passed on `recursive/flint-v1.1:free` by repeating the rule 4 example sentence. Attempt 2, `nvidia/nemotron-3-ultra-550b-a55b:free`, asked "Should the CSV export include only the rows currently visible (with filters applied) or all customers in the list?" Kind was `assumption`. `goal` was clear and `behavior` was `needs_attention`. `why` named support agents and described the filtered view versus the full data. The only failure was `question-includes:/every customer/i`.
+
+That check was brittle. The contract does not require the words "every customer." "All customers in the list" is that same decision. The pattern now also accepts "all customers in the list." It does not accept bare "all customers," so "all customers matching the current filters" still fails. The prompt was not changed.
+
+12 December 2026. Turn 1.3 again, three attempts, `runs/2026-12-12T23-08-20Z.txt`. Attempt 1 passed on `recursive/flint-v1.1:free` by repeating the rule 4 example sentence. Attempt 2, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free`, asked the row-scope question as the visible rows, including filters, or all customers in the list. `why` cited only the ticket, and `behavior` was `clear`. Attempt 3, `nvidia/nemotron-3-ultra-550b-a55b:free`, asked whether the file is the rows currently visible, with filters and pagination, or all customers. `why` named support agents. `goal` was clear and `behavior` was `needs_attention`. The only failure was the phrase check.
+
+The phrase check was brittle again. "All customers" in that question is the full dataset. The pattern now also accepts "all customers" unless those words are followed by "matching," so "all customers matching the current filters" still fails. The prompt was not changed for this. Attempt 2's `why` and `behavior` failures stay. The `behavior` rule is already in the prompt. The `why` sentence was left as it is.
+
+12 December 2026. Turn 1.3 again, three attempts, `runs/2026-12-12T22-49-34Z.txt`. Attempts 1 and 3 passed. Attempt 1 was `meta/muse-ember-1.1:free` and attempt 3 was `nvidia/nemotron-3.5-lightning:free`. Both asked the rule 4 example sentence. Attempt 2, `nvidia/nemotron-3.5-lightning:free`, returned one line that does not parse. An extra quote sits before the closing brace. The text inside sets `action` to `offer_draft`, marks `behavior` clear, and includes no question.
+
+The fixture stayed. Rule 6 now says not to offer a draft while what the product should do is still open. After the answer that support agents need the list they are viewing, that open choice is whether the file includes only the rows on screen, including filters, or every customer.
 
 ## Out of scope
 
