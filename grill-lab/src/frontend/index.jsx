@@ -4,7 +4,9 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { invoke, view } from '@forge/bridge';
 import { ContextLab } from './context-lab/ContextLab';
+import { CriteriaResults } from './criteria-results/CriteriaResults';
 import { GrillSession } from './grill-session/GrillSession';
+import { createMockCriteriaBackend } from './mock/mockCriteriaBackend';
 import { createBrowserStorage, createMockGrillBackend } from './mock/mockGrillBackend';
 import { createMockGuidanceBackend } from './mock/mockGuidanceBackend';
 import { useBackend } from './useBackend';
@@ -14,20 +16,25 @@ const USE_MOCK = true;
 
 // Hidden in v1 because its guidance is still sample data. Change to true for v2 (#61).
 const SHOW_CONTEXT_LAB = false;
+// v2 Grill controls (End session, Draft criteria now, Ask about this question,
+// Revisit on answered questions). Off for v1 (#136). Set true to bring them back.
+const SHOW_V2_GRILL_CONTROLS = false;
 
 const createCall = ({ accountId, extension }) => {
   if (!USE_MOCK) return (operation, payload) => invoke(operation, payload);
-  // One saved mock session and one saved guidance per person and ticket.
+  // One saved mock session, results and guidance per person and ticket.
   const key = `grill-lab-mock:${accountId}:${extension.issue.id}`;
   const grill = createMockGrillBackend({ storage: createBrowserStorage(key) });
-  return createMockGuidanceBackend({ base: grill, storage: createBrowserStorage(`${key}:guidance`) });
+  const criteria = createMockCriteriaBackend({ base: grill, storage: createBrowserStorage(`${key}:criteria`) });
+  return createMockGuidanceBackend({ base: criteria, storage: createBrowserStorage(`${key}:guidance`) });
 };
 
 const getContext = () => view.getContext();
 
 const App = () => {
   const { call, failed, retry } = useBackend(getContext, createCall);
-  const [showDraftNote, setShowDraftNote] = useState(false);
+  // Grill My Ticket shows either the Grill session or its results.
+  const [showResults, setShowResults] = useState(false);
 
   if (failed) {
     return (
@@ -44,16 +51,15 @@ const App = () => {
 
   if (!call) return <Spinner label="Loading Grill Lab" />;
 
+  // The Grill session stays on screen while results are open, so unsent answers are never lost.
   const grillMyTicket = (
     <Stack space="space.200">
-      <GrillSession call={call} onDraftCriteria={() => setShowDraftNote(true)} />
-      {showDraftNote && (
-        <Box role="status">
-          <SectionMessage title="Criteria drafting isn't built yet">
-            <Text>It will open here. Your Grill session is still saved.</Text>
-          </SectionMessage>
-        </Box>
-      )}
+      <GrillSession
+        call={call}
+        onDraftCriteria={() => setShowResults(true)}
+        showV2Controls={SHOW_V2_GRILL_CONTROLS}
+      />
+      {showResults && <CriteriaResults call={call} onBack={() => setShowResults(false)} />}
     </Stack>
   );
 

@@ -244,9 +244,24 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
   const pause = () => leave('pause', 'Pausing', 'Grill session paused. Your progress is saved.');
   const end = () => leave('end', 'Ending', 'Grill session ended. Your work is kept.');
 
+  // v1 Finish: mark the session complete, then run onComplete (opens results).
+  const finish = (onComplete) =>
+    run('finish', 'Finishing your session', async () => {
+      await send('session.finish', {
+        sessionId: session.id,
+        version: session.version,
+        requestId: requestId.current,
+      });
+      setRevisiting(null);
+      setEntered(true);
+      await load(session.id);
+      setNotice('Grill session complete.');
+      if (onComplete) onComplete();
+    });
+
   return {
     phase, canEdit, session, entered, busy, error, notice, revisiting, activeQuestion, drafts, replies,
     needsReload, reloadState,
-    open, start, refresh, answer, skip, revisit, cancelRevisit, askFollowUp, pause, end, setDraft,
+    open, start, refresh, answer, skip, revisit, cancelRevisit, askFollowUp, pause, end, finish, setDraft,
   };
 };
