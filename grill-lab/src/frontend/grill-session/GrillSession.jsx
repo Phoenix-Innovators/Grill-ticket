@@ -35,7 +35,10 @@ const ErrorPanel = ({ error, isBusy, grill }) => {
   return (
     <Box role="alert">
       <Stack space="space.100">
-        <SectionMessage appearance={error.code === 'CONFLICT' ? 'warning' : 'error'} title={error.message}>
+        <SectionMessage
+          appearance={error.code === 'CONFLICT' || error.code === 'AI_LIMIT_REACHED' ? 'warning' : 'error'}
+          title={error.message}
+        >
           {ERROR_HELP[error.code] && <Text>{ERROR_HELP[error.code]}</Text>}
         </SectionMessage>
         {canRefresh && (
@@ -55,8 +58,10 @@ const ErrorPanel = ({ error, isBusy, grill }) => {
  *
  * @param {Function} call Sends one backend operation (mock or real)
  * @param {Function} onDraftCriteria Opens criteria review, which is a separate screen
+ * @param {boolean} showV2Controls When true, shows End session, Draft criteria now,
+ *   Ask about this question, and Revisit on answered questions (#136)
  */
-export const GrillSession = ({ call, onDraftCriteria }) => {
+export const GrillSession = ({ call, onDraftCriteria, showV2Controls = false }) => {
   const grill = useGrillSession(call);
   const { phase, session, busy, error, notice, revisiting, activeQuestion } = grill;
   const isBusy = Boolean(busy);
@@ -91,10 +96,11 @@ export const GrillSession = ({ call, onDraftCriteria }) => {
   const isContinue = session && !isComplete && !grill.entered;
   const status = session && (isContinue ? STATUS.paused : STATUS[session.status]);
 
-  const draftButton = (appearance) => (
-    <Button appearance={appearance} isDisabled={isBusy} onClick={onDraftCriteria}>Draft criteria now</Button>
-  );
-  const endButton = (
+  const draftButton = (appearance) =>
+    showV2Controls ? (
+      <Button appearance={appearance} isDisabled={isBusy} onClick={onDraftCriteria}>Draft criteria now</Button>
+    ) : null;
+  const endButton = showV2Controls ? (
     <LoadingButton
       appearance="subtle"
       isLoading={Boolean(busy) && busy.action === 'end'}
@@ -102,6 +108,21 @@ export const GrillSession = ({ call, onDraftCriteria }) => {
       onClick={grill.end}
     >
       End session
+    </LoadingButton>
+  ) : null;
+  const v2Actions = (appearance) =>
+    showV2Controls ? (
+      <Inline space="space.100" shouldWrap>{draftButton(appearance)}{endButton}</Inline>
+    ) : null;
+  const finishButton = (
+    <LoadingButton
+      appearance="primary"
+      shouldFitContainer
+      isLoading={Boolean(busy) && busy.action === 'finish'}
+      isDisabled={isBusy}
+      onClick={() => grill.finish(onDraftCriteria)}
+    >
+      Finish
     </LoadingButton>
   );
   const startButton = (label) => (
@@ -170,8 +191,10 @@ export const GrillSession = ({ call, onDraftCriteria }) => {
             onPause={grill.pause}
             onCancelRevisit={grill.cancelRevisit}
             onAskFollowUp={grill.askFollowUp}
+            showV2Controls={showV2Controls}
           />
-          <Inline space="space.100" shouldWrap>{draftButton('default')}{endButton}</Inline>
+          {finishButton}
+          {v2Actions('default')}
         </Stack>
       );
     }
@@ -183,11 +206,12 @@ export const GrillSession = ({ call, onDraftCriteria }) => {
           <SectionMessage appearance="success" title="Grill session complete">
             <Text>
               {skippedCount === 0
-                ? 'There are no more questions. You can draft criteria from your answers.'
-                : `There are no more new questions. ${skippedCount} skipped ${skippedCount === 1 ? 'question is' : 'questions are'} still unresolved. You can revisit or draft criteria now.`}
+                ? 'This Grill session is done. Your results are ready.'
+                : `This Grill session is done. ${skippedCount} skipped ${skippedCount === 1 ? 'question is' : 'questions are'} still unresolved.`}
             </Text>
           </SectionMessage>
-          <Inline space="space.100" shouldWrap>{draftButton('primary')}{endButton}</Inline>
+          <Button appearance="primary" isDisabled={isBusy} onClick={onDraftCriteria}>View results</Button>
+          {v2Actions('primary')}
         </Stack>
       );
     }
@@ -197,7 +221,8 @@ export const GrillSession = ({ call, onDraftCriteria }) => {
         <Stack space="space.150">
           <Text>Your progress is saved. Continue where you left off.</Text>
           {startButton('Continue Grill session')}
-          <Inline>{draftButton('default')}</Inline>
+          {finishButton}
+          {showV2Controls && <Inline>{draftButton('default')}</Inline>}
         </Stack>
       );
     }
@@ -207,7 +232,8 @@ export const GrillSession = ({ call, onDraftCriteria }) => {
       <Stack space="space.150">
         <Text>There is no question to show yet. Your earlier answers are saved.</Text>
         {!(error && error.code === 'AI_UNCONFIRMED') && startButton('Get the next question')}
-        <Inline space="space.100" shouldWrap>{draftButton('default')}{endButton}</Inline>
+        {finishButton}
+        {v2Actions('default')}
       </Stack>
     );
   };
@@ -245,7 +271,10 @@ export const GrillSession = ({ call, onDraftCriteria }) => {
             <SessionReview
               session={session}
               isBusy={isBusy}
-              onRevisit={isContinue || grill.needsReload ? undefined : grill.revisit}
+              onRevisitAnswered={
+                showV2Controls && !isContinue && !grill.needsReload ? grill.revisit : undefined
+              }
+              onRevisitSkipped={isContinue || grill.needsReload ? undefined : grill.revisit}
             />
           </Box>
         )}

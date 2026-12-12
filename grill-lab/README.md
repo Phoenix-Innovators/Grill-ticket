@@ -40,7 +40,11 @@ forge install -e yourname --product jira --site one-atlas-ufiq.atlassian.net
 Open a Jira issue (for example PI-26) and open the **Grill Lab** panel. You should see **Clarify the work** and a **Start Grill session** button. Context Lab is hidden in v1.
 
 ## Test the Grill session with sample questions
-The screen uses a mock backend that follows [backend-interfaces.md](../docs/backend-interfaces.md). Progress is saved only in your browser. To see an error, include one of these in an answer. Each happens once, so sending again works.
+The screen uses a mock backend that follows [backend-interfaces.md](../docs/backend-interfaces.md). Progress is saved only in your browser.
+
+v1 shows **Finish** (no question limit). **End session**, **Draft criteria now**, **Ask about this question**, and **Revisit** on answered questions are hidden. To bring those v2 controls back, set `SHOW_V2_GRILL_CONTROLS` to `true` in `src/frontend/index.jsx`. Don't commit that change.
+
+To see an error, include one of these in an answer. Each happens once, so sending again (or finishing again) works.
 
 | Type this in an answer | What happens |
 | --- | --- |
@@ -48,6 +52,9 @@ The screen uses a mock backend that follows [backend-interfaces.md](../docs/back
 | `#conflict` | A newer version exists |
 | `#ai-failed` | The answer is saved, but there is no next question |
 | `#unconfirmed` | The answer is saved, but the AI result is unknown |
+| `#limit` | Answer saves; clicking **Finish** once shows the daily AI limit message and keeps the session in progress |
+
+**Finish** marks the session complete, opens results, and keeps that state after a reload.
 
 Run the mock backend tests with `npm test`.
 

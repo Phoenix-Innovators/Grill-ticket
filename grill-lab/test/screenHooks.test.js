@@ -164,6 +164,67 @@ test('after a follow-up, the question is reloaded, or blocked if that fails', as
   assert.equal(grill().revisiting, null);
 });
 
+test('Finish marks the session complete and runs onComplete', async () => {
+  let completed = false;
+  const call = async (operation) => {
+    if (operation === 'panel.open') return ok({ canEdit: true, session: null });
+    if (operation === 'session.start') return ok({ sessionId: 'gs-1', jobId: 'job-1' });
+    if (operation === 'job.status') return ok({ state: 'succeeded', result: {} });
+    if (operation === 'session.get') {
+      return ok({
+        id: 'gs-1',
+        status: completed ? 'complete' : 'active',
+        version: completed ? 2 : 1,
+        question: completed ? null : q1,
+        answered: [],
+        skipped: [],
+        clarity: [],
+      });
+    }
+    if (operation === 'session.finish') {
+      completed = true;
+      return ok({ status: 'complete', version: 2 });
+    }
+    return ok({});
+  };
+  const grill = await renderHook(() => useGrillSession(call, { pollMs: 0 }));
+  await settle();
+  await act(() => grill().start());
+  assert.equal(grill().session.status, 'active');
+
+  let openedResults = false;
+  await act(() => grill().finish(() => {
+    openedResults = true;
+  }));
+  assert.equal(grill().session.status, 'complete');
+  assert.equal(openedResults, true);
+  assert.equal(grill().error, null);
+});
+
+test('Finish that hits AI_LIMIT_REACHED keeps the session active and skips onComplete', async () => {
+  const call = async (operation) => {
+    if (operation === 'panel.open') return ok({ canEdit: true, session: null });
+    if (operation === 'session.start') return ok({ sessionId: 'gs-1', jobId: 'job-1' });
+    if (operation === 'job.status') return ok({ state: 'succeeded', result: {} });
+    if (operation === 'session.get') return ok(session(q1, 1));
+    if (operation === 'session.finish') {
+      return { ok: false, error: { code: 'AI_LIMIT_REACHED', message: 'Limit hit.', retryable: false } };
+    }
+    return ok({});
+  };
+  const grill = await renderHook(() => useGrillSession(call, { pollMs: 0 }));
+  await settle();
+  await act(() => grill().start());
+
+  let openedResults = false;
+  await act(() => grill().finish(() => {
+    openedResults = true;
+  }));
+  assert.equal(grill().error.code, 'AI_LIMIT_REACHED');
+  assert.equal(grill().session.status, 'active');
+  assert.equal(openedResults, false);
+});
+
 test('shows an error with a retry when the Jira context cannot be read', async () => {
   let attempts = 0;
   const getContext = async () => {

@@ -16,6 +16,9 @@ const USE_MOCK = true;
 
 // Hidden in v1 because its guidance is still sample data. Change to true for v2 (#61).
 const SHOW_CONTEXT_LAB = false;
+// v2 Grill controls (End session, Draft criteria now, Ask about this question,
+// Revisit on answered questions). Off for v1 (#136). Set true to bring them back.
+const SHOW_V2_GRILL_CONTROLS = false;
 
 const createCall = ({ accountId, extension }) => {
   if (!USE_MOCK) return (operation, payload) => invoke(operation, payload);
@@ -51,7 +54,11 @@ const App = () => {
   // The Grill session stays on screen while results are open, so unsent answers are never lost.
   const grillMyTicket = (
     <Stack space="space.200">
-      <GrillSession call={call} onDraftCriteria={() => setShowResults(true)} />
+      <GrillSession
+        call={call}
+        onDraftCriteria={() => setShowResults(true)}
+        showV2Controls={SHOW_V2_GRILL_CONTROLS}
+      />
       {showResults && <CriteriaResults call={call} onBack={() => setShowResults(false)} />}
     </Stack>
   );

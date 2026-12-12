@@ -112,3 +112,80 @@ test('completes after the last question, with skipped questions still unresolved
   assert.equal(session.question, null);
   assert.equal(session.skipped.length, 1);
 });
+
+test('Finish completes early and turns the open question into skipped', async () => {
+  const call = createBackend();
+  const { session, requestId } = await startSession(call);
+  const answered = await respond(call, session, requestId, { answer: 'For agents' });
+  let current = await reload(call, session);
+  assert.equal(current.status, 'active');
+  assert.ok(current.question);
+
+  const finished = await call('session.finish', {
+    sessionId: current.id,
+    version: current.version,
+    requestId: answered.nextRequestId,
+  });
+  assert.equal(finished.ok, true);
+  assert.equal(finished.data.status, 'complete');
+  current = await reload(call, current);
+  assert.equal(current.status, 'complete');
+  assert.equal(current.question, null);
+  assert.equal(current.answered.length, 1);
+  assert.equal(current.skipped.length, 1);
+});
+
+test('a pending next-question job after Finish does not reopen the session', async () => {
+  let clock = 0;
+  const storage = createStorage();
+  const call = createMockGrillBackend({ storage, delayMs: 0, jobMs: 1000, now: () => clock });
+  const opened = await call('panel.open');
+  const started = await call('session.start', { requestId: opened.nextRequestId });
+  clock = 1000;
+  await call('job.status', { jobId: started.data.jobId });
+  let session = (await call('session.get', { sessionId: started.data.sessionId })).data;
+
+  const answered = await call('session.answer', {
+    sessionId: session.id,
+    questionId: session.question.id,
+    version: session.version,
+    requestId: started.nextRequestId,
+    answer: 'Agents',
+  });
+  // Finish while the next-question job is still running (clock not advanced).
+  const finished = await call('session.finish', {
+    sessionId: session.id,
+    version: answered.data.version,
+    requestId: answered.nextRequestId,
+  });
+  assert.equal(finished.data.status, 'complete');
+
+  clock = 3000;
+  session = (await call('session.get', { sessionId: session.id })).data;
+  assert.equal(session.status, 'complete');
+  assert.equal(session.question, null);
+});
+
+test('Finish with #limit in a saved answer hits the limit once, then works', async () => {
+  const call = createBackend();
+  const { session, requestId } = await startSession(call);
+  const answered = await respond(call, session, requestId, { answer: 'try #limit' });
+  let current = await reload(call, session);
+
+  const limited = await call('session.finish', {
+    sessionId: current.id,
+    version: current.version,
+    requestId: answered.nextRequestId,
+  });
+  assert.equal(limited.error.code, 'AI_LIMIT_REACHED');
+  current = await reload(call, current);
+  assert.equal(current.status, 'active');
+
+  const finished = await call('session.finish', {
+    sessionId: current.id,
+    version: current.version,
+    requestId: answered.nextRequestId,
+  });
+  assert.equal(finished.ok, true);
+  assert.equal(finished.data.status, 'complete');
+});

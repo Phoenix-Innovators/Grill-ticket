@@ -30,9 +30,10 @@ const RevisitButton = ({ isDisabled, onRevisit, questionId }) =>
 
 /**
  * Read-only answers, skipped questions, and the Clear / Needs attention list.
- * Leave out onRevisit to hide the Revisit buttons.
+ * Leave out onRevisitAnswered / onRevisitSkipped to hide those Revisit buttons.
+ * v1 keeps Revisit on skipped only; answered Revisit is a v2 control (#136).
  */
-export const SessionReview = ({ session, isBusy, onRevisit }) => (
+export const SessionReview = ({ session, isBusy, onRevisitAnswered, onRevisitSkipped }) => (
   <Stack space="space.200">
     <Stack space="space.100">
       <Heading as="h3" size="xsmall">Your Grill session</Heading>
@@ -43,7 +44,7 @@ export const SessionReview = ({ session, isBusy, onRevisit }) => (
             <Stack key={item.id} space="space.050">
               {item.text && <Text weight="bold">{item.text}</Text>}
               <AnswerText answer={item.answer} />
-              <RevisitButton isDisabled={isBusy} onRevisit={onRevisit} questionId={item.id} />
+              <RevisitButton isDisabled={isBusy} onRevisit={onRevisitAnswered} questionId={item.id} />
             </Stack>
           ))}
         </Stack>
@@ -55,7 +56,7 @@ export const SessionReview = ({ session, isBusy, onRevisit }) => (
             <Stack key={item.id} space="space.050">
               <Inline><Lozenge appearance="moved">Unresolved</Lozenge></Inline>
               <Text weight="bold">{item.text}</Text>
-              <RevisitButton isDisabled={isBusy} onRevisit={onRevisit} questionId={item.id} />
+              <RevisitButton isDisabled={isBusy} onRevisit={onRevisitSkipped} questionId={item.id} />
             </Stack>
           ))}
         </Stack>
