@@ -1,18 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fromJiraRead, filterForAI, MAX_CHARS } from '../src/sources/jira-source.js';
+import { fromJiraRead, filterForAI } from '../src/sources/jira-source.js';
+import { MAX_CONTENT_CHARS } from '../src/sources/source-record.mjs';
 
 const load = (name) =>
   JSON.parse(readFileSync(new URL(`./fixtures/jira/${name}.json`, import.meta.url)));
 
-test('readable ticket -> verified record with ID and version', () => {
+test('readable ticket -> verified jira_issue record with ID and version', () => {
   const r = fromJiraRead(load('readable'));
+  assert.equal(r.type, 'jira_issue');
   assert.equal(r.status, 'verified');
   assert.equal(r.id, '10001');
   assert.equal(r.version, '2026-12-10T14:02:00.000Z');
   assert.equal(r.content, 'The login button does nothing on click.');
-  assert.equal(r.truncated, false);
+  assert.notEqual(r.truncated, true);
 });
 
 test('denied -> unavailable with no title, URL or content', () => {
@@ -30,19 +32,22 @@ test('denied and not found look the same', () => {
   assert.equal(a.status, b.status);
 });
 
-test('not connected -> not_connected', () => {
-  assert.equal(fromJiraRead(load('not-connected')).status, 'not_connected');
+test('not connected -> not_connected with no title, URL or content', () => {
+  const r = fromJiraRead(load('not-connected'));
+  assert.equal(r.status, 'not_connected');
+  assert.equal(r.title, undefined);
+  assert.equal(r.content, undefined);
 });
 
 test('nothing checked -> not_checked', () => {
   assert.equal(fromJiraRead(undefined).status, 'not_checked');
 });
 
-test('long description is cut at 12,000 and marked', () => {
+test('long description is cut at the shared limit and marked', () => {
   const input = load('readable');
-  input.issue.fields.description = 'x'.repeat(MAX_CHARS + 500);
+  input.issue.fields.description = 'x'.repeat(MAX_CONTENT_CHARS + 500);
   const r = fromJiraRead(input);
-  assert.equal(r.content.length, MAX_CHARS);
+  assert.equal(r.content.length, MAX_CONTENT_CHARS);
   assert.equal(r.truncated, true);
 });
 

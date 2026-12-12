@@ -1,30 +1,33 @@
-export const MAX_CHARS = 12000;
+import { createSourceRecord } from './source-record.mjs';
+
+const TYPE = 'jira_issue';
 
 // The only function that knows #102's output shape.
 // Update this one function when #102 merges.
+// Statuses, redaction and the size limit come from the shared record (#110).
 export function fromJiraRead(result) {
-  if (!result) return { type: 'jira', status: 'not_checked' };
-
-  if (!result.ok) {
-    if (result.reason === 'not_connected') return { type: 'jira', status: 'not_connected' };
-    // denied and not_found return the same record, so existence isn't leaked
-    return { type: 'jira', id: result.id, status: 'unavailable' };
+  if (!result) {
+    return createSourceRecord({ type: TYPE, status: 'not_checked' });
   }
 
-  const { id, key, fields } = result.issue;
-  const text = adfToText(fields.description);
-  const truncated = text.length > MAX_CHARS;
+  if (!result.ok) {
+    if (result.reason === 'not_connected') {
+      return createSourceRecord({ type: TYPE, status: 'not_connected' });
+    }
+    // denied and not_found both become unavailable, so a restricted ticket's existence isn't revealed
+    return createSourceRecord({ id: result.id, type: TYPE, status: 'unavailable' });
+  }
 
-  return {
-    type: 'jira',
+  const { id, key, fields = {} } = result.issue;
+  return createSourceRecord({
     id,
+    type: TYPE,
+    status: 'verified',
     title: fields.summary,
     url: `https://YOUR-SITE.atlassian.net/browse/${key}`, // PLACEHOLDER until #102 merges
     version: fields.updated,
-    status: 'verified',
-    content: truncated ? text.slice(0, MAX_CHARS) : text,
-    truncated,
-  };
+    content: adfToText(fields.description),
+  });
 }
 
 // Turn Jira's structured description (ADF) into plain text
@@ -43,7 +46,7 @@ export function filterForAI(record, userAnswers = []) {
     title: record.title,
     description: record.content,
     status: record.status,
-    truncated: record.truncated,
+    truncated: record.truncated === true,
     userAnswers,
   };
 }
