@@ -135,6 +135,37 @@ test('Finish completes early and turns the open question into skipped', async ()
   assert.equal(current.skipped.length, 1);
 });
 
+test('a pending next-question job after Finish does not reopen the session', async () => {
+  let clock = 0;
+  const storage = createStorage();
+  const call = createMockGrillBackend({ storage, delayMs: 0, jobMs: 1000, now: () => clock });
+  const opened = await call('panel.open');
+  const started = await call('session.start', { requestId: opened.nextRequestId });
+  clock = 1000;
+  await call('job.status', { jobId: started.data.jobId });
+  let session = (await call('session.get', { sessionId: started.data.sessionId })).data;
+
+  const answered = await call('session.answer', {
+    sessionId: session.id,
+    questionId: session.question.id,
+    version: session.version,
+    requestId: started.nextRequestId,
+    answer: 'Agents',
+  });
+  // Finish while the next-question job is still running (clock not advanced).
+  const finished = await call('session.finish', {
+    sessionId: session.id,
+    version: answered.data.version,
+    requestId: answered.nextRequestId,
+  });
+  assert.equal(finished.data.status, 'complete');
+
+  clock = 3000;
+  session = (await call('session.get', { sessionId: session.id })).data;
+  assert.equal(session.status, 'complete');
+  assert.equal(session.question, null);
+});
+
 test('Finish with #limit in a saved answer hits the limit once, then works', async () => {
   const call = createBackend();
   const { session, requestId } = await startSession(call);

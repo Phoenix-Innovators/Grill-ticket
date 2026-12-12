@@ -54,8 +54,10 @@ export const createMockGrillBackend = ({ storage, delayMs = 400, jobMs = 1500, n
   const currentQuestion = () => state.session.questions.find((q) => q.status === 'open') || null;
 
   // Adds the next question, or marks the session complete when there is nothing left to ask.
+  // After Finish, status stays complete — late jobs must not reopen the session (#136 / CodeRabbit).
   const askNextQuestion = () => {
     const { session } = state;
+    if (session.status === 'complete') return;
     if (currentQuestion()) return;
     const next = MOCK_QUESTIONS[session.questions.length];
     if (next) {
@@ -79,8 +81,8 @@ export const createMockGrillBackend = ({ storage, delayMs = 400, jobMs = 1500, n
         job.result = { type: 'question' };
       } else {
         const question = state.session.questions.find((q) => q.id === job.questionId);
-        if (question.revisedText) question.text = question.revisedText;
-        job.result = { type: 'follow_up', payload: { reply: question.followUpReply } };
+        if (question && question.revisedText) question.text = question.revisedText;
+        job.result = { type: 'follow_up', payload: { reply: (question && question.followUpReply) || '' } };
       }
     });
   };
@@ -198,6 +200,13 @@ export const createMockGrillBackend = ({ storage, delayMs = 400, jobMs = 1500, n
       });
       state.session.status = 'complete';
       state.session.version += 1;
+      // Drop pending next-question jobs so a late tick cannot reopen the session.
+      Object.values(state.jobs).forEach((job) => {
+        if (job.state === 'running' && job.type === 'question') {
+          job.state = 'succeeded';
+          job.result = { type: 'question' };
+        }
+      });
       return { status: 'complete', version: state.session.version };
     },
 
