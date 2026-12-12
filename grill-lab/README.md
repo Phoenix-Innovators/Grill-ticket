@@ -58,6 +58,17 @@ To see an error, include one of these in an answer. Each happens once, so sendin
 
 Run the mock backend tests with `npm test`.
 
+## Verify BE-08 Jira source access
+
+The v1 `sources.check` resolver takes no input and uses the Forge resolver context to read the current Jira issue with `asUser()`. It requests the title, description, Jira status and update time. The reusable reader returns the shared BE-02 source record with `issueStatus` for the Jira workflow status and `version` for the update time when available. The source record limits plain-text descriptions to 12,000 characters. The added Jira scope is `read:jira-work`.
+
+The December 9 v1 scope defers Confluence, repository reads, development links and Context Lab. [#8](https://github.com/Phoenix-Innovators/Grill-ticket/issues/8) still lists the original broader acceptance criteria. [#12](https://github.com/Phoenix-Innovators/Grill-ticket/issues/12) owns the session backend, and [#118](https://github.com/Phoenix-Innovators/Grill-ticket/issues/118) owns connecting the screen and collecting the end-to-end evidence moved from #101.
+
+1. Obtain approval for a named personal Forge environment and Jira site, an authorized test account and a restricted test account, and a synthetic Jira issue. Give the restricted account access to the app and project while using Jira issue security to control its access to the fixture.
+2. Deploy from an isolated copy with a temporary UI Kit button wired to `invoke('sources.check')`. Show only the error code or whether the returned title, description, status and version match the synthetic fixture. Keep the normal Grill screen on mocks in the PR. Use the personal environment commands above and have a site admin install it or approve the Jira scope on that personal installation.
+3. Open the personal panel on the synthetic issue as the authorized user and verify the normalized fields. For the denied case, open the fixture as the other user before a Jira admin revokes that user's access. Leave the panel open and invoke again after revocation. Expect `ACCESS_DENIED` without source records. If Jira blocks the panel before the resolver can run, record Jira's denial and record separately that the resolver's denied response was only verified locally.
+4. Record the commit, environment, allowed and denied outcomes, and sanitized evidence. Check browser and Forge logs for restricted content and have Security review the scope and error handling. Use the hosted personal installation for both test users.
+
 ## Test Context Lab with sample guidance
 Context Lab is hidden in v1. To see it, set `SHOW_CONTEXT_LAB` to `true` in `src/frontend/index.jsx`. Don't commit that change.
 

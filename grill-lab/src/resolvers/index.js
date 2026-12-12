@@ -1,10 +1,11 @@
+import api, { route } from '@forge/api';
 import Resolver from '@forge/resolver';
+import { checkSources, createJiraIssueReader } from './source-access.mjs';
 
 const resolver = new Resolver();
 
-resolver.define('getText', (req) => {
-  console.log(req);
-  return 'Hello, world!';
-});
+export const readJiraIssueSource = createJiraIssueReader(api, route);
+
+resolver.define('sources.check', (request) => checkSources(request, readJiraIssueSource));
 
 export const handler = resolver.getDefinitions();
