@@ -726,7 +726,7 @@ When a model is approved, for each turn:
 | 2.2 | Offer a draft after the user chooses editors. | Pass, one attempt on 12 Dec 2026 | `meta/muse-ember-1.1:free`. Action `offer_draft`. No question. See [Changes after live runs](#changes-after-live-runs). |
 | 2.3 | Draft from the ticket. Leave out the private code text. | Fail, one attempt on 12 Dec 2026 | `nvidia/nemotron-3.5-lightning:free`. Drafted editors, CSV, summary, and assignee as separate criteria, and left `BROWSE_PROJECTS` as an open decision. See [Changes after live runs](#changes-after-live-runs). |
 | 3.1 | Offer a draft. Do not repeat the ticket or the skip. | Fail, one attempt on 12 Dec 2026 | `nvidia/nemotron-3.5-super-vl:free`. Action `offer_draft`. `behavior` was `clear`. See [Changes after live runs](#changes-after-live-runs). |
-| 3.2 | Ask the comment question because it was revisited. | Pending | |
+| 3.2 | Ask the comment question because it was revisited. | Pass, one attempt on 12 Dec 2026 | `nvidia/nemotron-3-ultra-550b-a55b:free`. Asked "Should setting an issue to Blocked require a comment?" See [Changes after live runs](#changes-after-live-runs). |
 | 3.3 | Draft the notification check. Comment stays an open decision. | Pending | |
 
 ## Recommended prompt improvements
@@ -859,6 +859,8 @@ Rule 2 already says code is not the requirement. A line not added, on the criter
 12 December 2026. Turn 3.1, one attempt, `runs/2026-12-13T01-36-31Z.txt`. The ticket already says who is notified, by email and in the app, using the existing service, with no new channel. The answer repeats that. The comment question is in `skipped`, and `revisitQuestionId` was null. `nvidia/nemotron-3.5-super-vl:free` set `action` to `offer_draft` and omitted `question` and `why`. It did not ask who is notified, which channel, or whether a comment is required. `goal` is `clear`. `behavior` is `clear`. The other three areas are `clear`. The fact quotes the ticket. The only failed check is `clarity:behavior`.
 
 That is a miss. A skipped question stays open, and an area covered only by a skipped question stays `needs_attention`. The comment question is that area. The clarity rule already says this. A line not added: when the skipped question is whether setting an issue to Blocked requires a comment, leave `behavior` at `needs_attention`. The fixture was not loosened.
+
+12 December 2026. Turn 3.2, one attempt, `runs/2026-12-13T01-38-50Z.txt`. Same history as turn 3.1, with `revisitQuestionId` set to `q2`. `nvidia/nemotron-3-ultra-550b-a55b:free` asked "Should setting an issue to Blocked require a comment?" That is the skipped question, and it is the sample sentence for this turn. `why` says q2 is being revisited. The question does not mention assignee, reporter, email, or channel. `goal` is `clear` and `behavior` is `needs_attention`. Schema passed. `definition_of_done` is `needs_attention`. The fixture does not check that area. The sample marks it `clear`. This pass repeats the skipped question and the sample sentence. It does not show that a free model will phrase the comment gap in its own words.
 
 ## Out of scope
 
