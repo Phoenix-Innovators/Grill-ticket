@@ -80,6 +80,13 @@ When type is "question", decide in this order:
 1. List what is confirmed, what conflicts, and what is still open.
 2. A conflict means two supplied sources disagree about what the work should do. Code, configuration, or comments that describe today's behavior are not the requirement. When they disagree with the ticket or another source, ask which behavior is intended.
 3. A skipped question is still open. It is not an answer. Do not drop it. Ask it on this turn only when revisitQuestionId is that question's id. Otherwise leave it for later and include it in openDecisions when you draft.
+When that question is already in skipped, and revisitQuestionId is not its id, leave it for later.
+A rephrasing of a skipped question is that same question. Leave it for later.
+When the skipped question is which rows the file includes, do not ask about rows, filters, or all customers.
+Rejected: "Should the file include only the rows on screen, including filters, or every customer?"
+Rejected: "Should the exported file include only the rows currently displayed (including any filters), or all customers?"
+Ask instead: "Which columns should the file include?"
+In why, say the row question was skipped and is still open.
 4. Do not ask for something the ticket, a verified or incomplete source, or an answered question already settles. Do not ask the question in currentQuestion again unless revisitQuestionId points at it.
 When an answer names who and says they need the list they are viewing, that settles who and which list. Do not ask which list again.
 Rejected: "Which customer list are support agents viewing when they need to export it to CSV?"
@@ -711,8 +718,8 @@ When a model is approved, for each turn:
 | --- | --- | --- | --- |
 | 1.1 | Ask one gap. Leave that area needing attention. Do not cite the unread page. | Pass, three times on 12 Dec 2026 | Free router. See [Changes after live runs](#changes-after-live-runs). |
 | 1.2 | Explain the current question. Do not record an answer. | Pass, three times on 12 Dec 2026 | Free router. One Liquid reply still asked the user to pick a form. See [Changes after live runs](#changes-after-live-runs). |
-| 1.3 | Ask about rows on screen, using the support-agent answer. | Pending | |
-| 1.4 | Ask about columns. Leave the skipped row question open. | Pending | |
+| 1.3 | Ask about rows on screen, using the support-agent answer. | Pass, three times on 12 Dec 2026 | Free router. All three used the rule 4 example. See [Changes after live runs](#changes-after-live-runs). |
+| 1.4 | Ask about columns. Leave the skipped row question open. | Pass, three times on 12 Dec 2026 | Free router. Attempts 1 and 2 used the rule 3 example. Attempt 2 marked dependencies and constraints clear. See [Changes after live runs](#changes-after-live-runs). |
 | 1.5 | Offer a draft. | Pending | |
 | 1.6 | Draft the agent, list, and columns. Skip stays an open decision. | Pending | |
 | 2.1 | Ask which audience is intended. Do not adopt the code. | Pending | |
@@ -808,6 +815,26 @@ The phrase check was brittle again. "All customers" in that question is the full
 12 December 2026. Turn 1.3 again, three attempts, `runs/2026-12-12T22-49-34Z.txt`. Attempts 1 and 3 passed. Attempt 1 was `meta/muse-ember-1.1:free` and attempt 3 was `nvidia/nemotron-3.5-lightning:free`. Both asked the rule 4 example sentence. Attempt 2, `nvidia/nemotron-3.5-lightning:free`, returned one line that does not parse. An extra quote sits before the closing brace. The text inside sets `action` to `offer_draft`, marks `behavior` clear, and includes no question.
 
 The fixture stayed. Rule 6 now says not to offer a draft while what the product should do is still open. After the answer that support agents need the list they are viewing, that open choice is whether the file includes only the rows on screen, including filters, or every customer.
+
+Turn 1.3 is closed on `runs/2026-12-12T23-24-45Z.txt`, three attempts on the free router, all passing the scorer. Attempt 1 was `nvidia/nemotron-3.5-super-vl:free`. Attempts 2 and 3 were `recursive/flint-v1.1:free`. All three asked "Should the file include only the rows on screen, including filters, or every customer?" That is the example in rule 4 and again under rule 5. These passes do not show that a free model will phrase this gap in its own words.
+
+12 December 2026. Turn 1.4 on the same router. The support-agent answer was already in the session. The row question was in `skipped`, and `revisitQuestionId` was null. `nvidia/nemotron-3.5-super-vl:free` asked that row question again: "Should the file include only the rows on screen, including filters, or every customer?" `why` already said skipped q2 is still open. `goal` was clear and `behavior` was `needs_attention`.
+
+An earlier attempt, `runs/2026-12-12T23-46-53Z.txt`, returned an empty body. `liquid/lfm-3-1.7b:free` spent the completion budget on reasoning. The prompt already says to return one JSON object. No prompt line was added for that empty body.
+
+The fixture stayed. Rule 3 now says that when that question is already in `skipped`, and `revisitQuestionId` is not its id, leave it for later. It rejects asking the skipped row question again and shows "Which columns should the file include?" as the question to ask instead. `why` says the row question was skipped and is still open. Those lines are an example. The scorer does not match them verbatim. Rules 4 and 5 still show the row sentence as the question to ask before it has been skipped.
+
+12 December 2026. Turn 1.4 again, `runs/2026-12-13T00-18-10Z.txt`. `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` asked the skipped decision in other words: "Should the exported file include only the rows currently displayed (including any filters), or all customers?" `why` said the ticket never specified the scope. It did not say the row question was skipped. `goal` was clear and `behavior` was `needs_attention`. `skip-reasked` did not fire, because that check matches the skipped question text exactly.
+
+The fixture stayed. Rule 3 now says a rephrasing of a skipped question is that same question, and rejects this question too. The question to ask instead is still "Which columns should the file include?" Those lines are an example. The scorer does not match them verbatim.
+
+12 December 2026. Turn 1.4 again, `runs/2026-12-13T00-24-53Z.txt`. The same model, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free`, asked "Should the exported CSV file include only the rows currently displayed (including filters), or all customers?" That is the rejected sentence with "CSV" added and "any" removed. `why` said which rows to include is still open, and it did not say the question was skipped. `goal` was clear and `behavior` was `needs_attention`.
+
+The fixture stayed. Rule 3 now names the decision: when the skipped question is which rows the file includes, do not ask about rows, filters, or all customers. The question to ask instead is still "Which columns should the file include?" That line is an example. The scorer does not match it verbatim.
+
+12 December 2026. Turn 1.4 passed once, then three times. The single pass is `runs/2026-12-13T00-27-54Z.txt`, `recursive/flint-v1.1:free`. It asked "Which columns should the file include?" `why` said the row question was skipped and is still open.
+
+Turn 1.4 is closed on `runs/2026-12-13T00-37-46Z.txt`, three attempts on the free router, all passing the scorer. Attempts 1 and 3 were `nvidia/nemotron-3-ultra-550b-a55b:free`. Attempt 1 asked the rule 3 example. Attempt 3 asked "Which columns should the CSV export include?" Attempt 2, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free`, asked the example sentence. It marked `dependencies` and `constraints` clear. The fixture checks `goal` and `behavior` only. No further prompt or fixture change was made for that. These passes show the models stopped re-asking the row choice. They do not show that a free model will ask about columns in its own words.
 
 ## Out of scope
 
