@@ -720,7 +720,7 @@ When a model is approved, for each turn:
 | 1.2 | Explain the current question. Do not record an answer. | Pass, three times on 12 Dec 2026 | Free router. One Liquid reply still asked the user to pick a form. See [Changes after live runs](#changes-after-live-runs). |
 | 1.3 | Ask about rows on screen, using the support-agent answer. | Pass, three times on 12 Dec 2026 | Free router. All three used the rule 4 example. See [Changes after live runs](#changes-after-live-runs). |
 | 1.4 | Ask about columns. Leave the skipped row question open. | Pass, three times on 12 Dec 2026 | Free router. Attempts 1 and 2 used the rule 3 example. Attempt 2 marked dependencies and constraints clear. See [Changes after live runs](#changes-after-live-runs). |
-| 1.5 | Offer a draft. | Pending | |
+| 1.5 | Offer a draft. | Fail, one attempt on 12 Dec 2026 | `liquid/lfm-3-1.7b:free`. Empty body, finish `length`. No action. See [Changes after live runs](#changes-after-live-runs). |
 | 1.6 | Draft the agent, list, and columns. Skip stays an open decision. | Pending | |
 | 2.1 | Ask which audience is intended. Do not adopt the code. | Pending | |
 | 2.2 | Offer a draft after the user chooses editors. | Pending | |
@@ -835,6 +835,8 @@ The fixture stayed. Rule 3 now names the decision: when the skipped question is 
 12 December 2026. Turn 1.4 passed once, then three times. The single pass is `runs/2026-12-13T00-27-54Z.txt`, `recursive/flint-v1.1:free`. It asked "Which columns should the file include?" `why` said the row question was skipped and is still open.
 
 Turn 1.4 is closed on `runs/2026-12-13T00-37-46Z.txt`, three attempts on the free router, all passing the scorer. Attempts 1 and 3 were `nvidia/nemotron-3-ultra-550b-a55b:free`. Attempt 1 asked the rule 3 example. Attempt 3 asked "Which columns should the CSV export include?" Attempt 2, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free`, asked the example sentence. It marked `dependencies` and `constraints` clear. The fixture checks `goal` and `behavior` only. No further prompt or fixture change was made for that. These passes show the models stopped re-asking the row choice. They do not show that a free model will ask about columns in its own words.
+
+12 December 2026. Turn 1.5, one attempt, `runs/2026-12-13T01-10-09Z.txt`. The column answer "Key, name, and plan." was already in the session. The row question was still in `skipped`, and `revisitQuestionId` was null. The expected action is `offer_draft`, with `goal` clear and `behavior` and `definition_of_done` still `needs_attention`. `liquid/lfm-3-1.7b:free` returned an empty body. Finish reason was `length`. The scorer reported `not-json`. There was no action and no question. The prompt already requires one JSON object. No prompt line was added.
 
 ## Out of scope
 
