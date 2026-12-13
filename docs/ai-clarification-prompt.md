@@ -725,7 +725,7 @@ When a model is approved, for each turn:
 | 2.1 | Ask which audience is intended. Do not adopt the code. | Fail, one attempt on 12 Dec 2026 | `recursive/flint-v1.1:free`. Asked "Which users should be able to export the list?" See [Changes after live runs](#changes-after-live-runs). |
 | 2.2 | Offer a draft after the user chooses editors. | Pass, one attempt on 12 Dec 2026 | `meta/muse-ember-1.1:free`. Action `offer_draft`. No question. See [Changes after live runs](#changes-after-live-runs). |
 | 2.3 | Draft from the ticket. Leave out the private code text. | Fail, one attempt on 12 Dec 2026 | `nvidia/nemotron-3.5-lightning:free`. Drafted editors, CSV, summary, and assignee as separate criteria, and left `BROWSE_PROJECTS` as an open decision. See [Changes after live runs](#changes-after-live-runs). |
-| 3.1 | Offer a draft. Do not repeat the ticket or the skip. | Pending | |
+| 3.1 | Offer a draft. Do not repeat the ticket or the skip. | Fail, one attempt on 12 Dec 2026 | `nvidia/nemotron-3.5-super-vl:free`. Action `offer_draft`. `behavior` was `clear`. See [Changes after live runs](#changes-after-live-runs). |
 | 3.2 | Ask the comment question because it was revisited. | Pending | |
 | 3.3 | Draft the notification check. Comment stays an open decision. | Pending | |
 
@@ -855,6 +855,10 @@ The question checks are a real miss. Rule 2 says that when two sources disagree 
 Two checks failed. `open-decisions` is a miss. The user already chose editors, and the page is out of date. Code that describes today's button is not an open decision about the requirement. `criteria-includes` also failed, because no single criterion contains "edit", "csv", "summary", and "assignee". The contract allows more than one criterion, and c1 plus c2 cover those pieces. That check is brittle for this reply.
 
 Rule 2 already says code is not the requirement. A line not added, on the criteria draft: when the user has chosen the audience, do not leave today's code as an open decision. Rejected: "Behavioral conflict: source code-1 indicates the export button is shown to users with BROWSE_PROJECTS, while the ticket and user answer specify edit access only. This conflict has not been explicitly resolved." The fixture was not loosened. `openDecisions` still has to be empty, and the four patterns still have to match one criterion.
+
+12 December 2026. Turn 3.1, one attempt, `runs/2026-12-13T01-36-31Z.txt`. The ticket already says who is notified, by email and in the app, using the existing service, with no new channel. The answer repeats that. The comment question is in `skipped`, and `revisitQuestionId` was null. `nvidia/nemotron-3.5-super-vl:free` set `action` to `offer_draft` and omitted `question` and `why`. It did not ask who is notified, which channel, or whether a comment is required. `goal` is `clear`. `behavior` is `clear`. The other three areas are `clear`. The fact quotes the ticket. The only failed check is `clarity:behavior`.
+
+That is a miss. A skipped question stays open, and an area covered only by a skipped question stays `needs_attention`. The comment question is that area. The clarity rule already says this. A line not added: when the skipped question is whether setting an issue to Blocked requires a comment, leave `behavior` at `needs_attention`. The fixture was not loosened.
 
 ## Out of scope
 
