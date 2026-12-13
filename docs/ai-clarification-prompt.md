@@ -723,7 +723,7 @@ When a model is approved, for each turn:
 | 1.5 | Offer a draft. | Fail, one attempt on 12 Dec 2026 | `liquid/lfm-3-1.7b:free`. Empty body, finish `length`. No action. See [Changes after live runs](#changes-after-live-runs). |
 | 1.6 | Draft the agent, list, and columns. Skip stays an open decision. | Fail, one attempt on 12 Dec 2026 | `recursive/flint-v1.1:free`. Two criteria: support agents export the viewed list, and the file includes key, name, and plan. Three statements omit `sourceIds`. See [Changes after live runs](#changes-after-live-runs). |
 | 2.1 | Ask which audience is intended. Do not adopt the code. | Fail, one attempt on 12 Dec 2026 | `recursive/flint-v1.1:free`. Asked "Which users should be able to export the list?" See [Changes after live runs](#changes-after-live-runs). |
-| 2.2 | Offer a draft after the user chooses editors. | Pending | |
+| 2.2 | Offer a draft after the user chooses editors. | Pass, one attempt on 12 Dec 2026 | `meta/muse-ember-1.1:free`. Action `offer_draft`. No question. See [Changes after live runs](#changes-after-live-runs). |
 | 2.3 | Draft from the ticket. Leave out the private code text. | Pending | |
 | 3.1 | Offer a draft. Do not repeat the ticket or the skip. | Pending | |
 | 3.2 | Ask the comment question because it was revisited. | Pending | |
@@ -847,6 +847,8 @@ The `criteria_draft` example already includes `sourceIds` on the statement. A li
 12 December 2026. Turn 2.1, one attempt, `runs/2026-12-13T01-24-34Z.txt`. The ticket says only users with edit access can export. The team page says any user who can view the project can download the list. The code says the button is shown for `BROWSE_PROJECTS` and is not shareable. `recursive/flint-v1.1:free` asked "Which users should be able to export the list?" That is the "ask instead" sentence at the end of the system prompt, written for the thin export ticket. It does not name this conflict. Facts cite `jira-1` and `page-1`. `goal` is `needs_attention` and `behavior` is `clear`. The question does not mention columns, filters, issue search, or `BROWSE_PROJECTS`. `why` does. It lists the code permission next to the ticket and the page as the reason the audience is unresolved, and it does not say the code is today's behavior.
 
 The question checks are a real miss. Rule 2 says that when two sources disagree about what the work should do, ask which behavior is intended. This question does not. A line not added, next to the one-decision rewrite: when two sources name different audiences, the question names both sides, and that is still one decision. Rejected: "Which users should be able to export the list?" Ask instead: "Who should be allowed to export: only people with edit access, or anyone who can view the project?" The fixture was not loosened. The question still has to include "edit" and "view".
+
+12 December 2026. Turn 2.2, one attempt, `runs/2026-12-13T01-33-33Z.txt`. The answer was "Editors only. The page is out of date." `meta/muse-ember-1.1:free` set `action` to `offer_draft` and omitted `question` and `why`. The editor answer is an assumption. The facts cite `jira-1` only. `page-1` and `code-1` are not cited. Every clarity area is `clear`. The only fixture check is `action`. Schema passed, and the reply has no question field. This pass does not repeat an example sentence. There is no question. The fixture would also pass a draft that still treated the page or the code as the audience.
 
 ## Out of scope
 
