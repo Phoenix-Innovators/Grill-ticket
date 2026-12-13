@@ -727,7 +727,7 @@ When a model is approved, for each turn:
 | 2.3 | Draft from the ticket. Leave out the private code text. | Fail, one attempt on 12 Dec 2026 | `nvidia/nemotron-3.5-lightning:free`. Drafted editors, CSV, summary, and assignee as separate criteria, and left `BROWSE_PROJECTS` as an open decision. See [Changes after live runs](#changes-after-live-runs). |
 | 3.1 | Offer a draft. Do not repeat the ticket or the skip. | Fail, one attempt on 12 Dec 2026 | `nvidia/nemotron-3.5-super-vl:free`. Action `offer_draft`. `behavior` was `clear`. See [Changes after live runs](#changes-after-live-runs). |
 | 3.2 | Ask the comment question because it was revisited. | Pass, one attempt on 12 Dec 2026 | `nvidia/nemotron-3-ultra-550b-a55b:free`. Asked "Should setting an issue to Blocked require a comment?" See [Changes after live runs](#changes-after-live-runs). |
-| 3.3 | Draft the notification check. Comment stays an open decision. | Pending | |
+| 3.3 | Draft the notification check. Comment stays an open decision. | Fail, one attempt on 12 Dec 2026 | `nvidia/nemotron-3-ultra-550b-a55b:free`. Extra `}` after the JSON object. No parsed action. See [Changes after live runs](#changes-after-live-runs). |
 
 ## Recommended prompt improvements
 
@@ -861,6 +861,10 @@ Rule 2 already says code is not the requirement. A line not added, on the criter
 That is a miss. A skipped question stays open, and an area covered only by a skipped question stays `needs_attention`. The comment question is that area. The clarity rule already says this. A line not added: when the skipped question is whether setting an issue to Blocked requires a comment, leave `behavior` at `needs_attention`. The fixture was not loosened.
 
 12 December 2026. Turn 3.2, one attempt, `runs/2026-12-13T01-38-50Z.txt`. Same history as turn 3.1, with `revisitQuestionId` set to `q2`. `nvidia/nemotron-3-ultra-550b-a55b:free` asked "Should setting an issue to Blocked require a comment?" That is the skipped question, and it is the sample sentence for this turn. `why` says q2 is being revisited. The question does not mention assignee, reporter, email, or channel. `goal` is `clear` and `behavior` is `needs_attention`. Schema passed. `definition_of_done` is `needs_attention`. The fixture does not check that area. The sample marks it `clear`. This pass repeats the skipped question and the sample sentence. It does not show that a free model will phrase the comment gap in its own words.
+
+12 December 2026. Turn 3.3, one attempt, `runs/2026-12-13T01-39-41Z.txt`. `requestedType` was `criteria_draft`, with the same history as turn 3.1. `nvidia/nemotron-3-ultra-550b-a55b:free` returned a JSON object and then one extra `}`. Finish reason was `stop`. The scorer reported `not-json` and did not score the body. The prompt already says to return one JSON object and nothing else. No prompt line was added.
+
+The object inside that text is a `criteria_draft`. Eight criteria split the ticket's notification check: one email and one in-app notice for the assignee, the same for the reporter, none for the actor, the existing service, and no new channel. Each cites `jira-1`. None of them mention a comment. `openDecisions` repeats "Should setting an issue to Blocked require a comment?" and says the question was skipped. If the extra brace were removed, `criteria-includes` would still fail, because no single criterion contains "assignee", "reporter", "email", and "actor" or "neither". The contract allows more than one criterion, and these eight cover those pieces. That check would be brittle. The fixture was not loosened. The four patterns still have to match one criterion.
 
 ## Out of scope
 
