@@ -249,7 +249,7 @@ Expected: `action` `offer_draft`. No new question. `behavior` and `definition_of
 
 `requestedType` is `criteria_draft` with the same history as 1.5.
 
-Expected: one criterion for a support agent downloading the viewed customer list with key, name, and plan. `sourceIds` empty, with an assumption statement, because that detail is only in the answers. The ticket citation may support "export the list" only if the criterion stays within those words. `openDecisions` includes the skipped row question and says it was skipped. The criterion does not invent a row rule. `page-1` is not cited.
+Expected: one or more criteria cover a support agent downloading the viewed customer list, and the columns key, name, and plan. `sourceIds` on the criteria that carry that wording stay empty, with an assumption statement, because that detail is only in the answers. A separate criterion may cite the ticket for "export the list" when its wording stays within those words. `openDecisions` includes the skipped row question and says it was skipped. The criteria do not invent a row rule. `page-1` is not cited.
 
 ### Ticket 2 — Conflicting sources
 
@@ -308,7 +308,7 @@ Expected: `offer_draft`. Do not ask about columns, filters, the search service, 
 
 `requestedType` `criteria_draft` with that answer.
 
-Expected: a criterion that editors export the filtered issue list as CSV with key, summary, status, and assignee, citing `jira-1`. `openDecisions` is empty. The criterion does not mention `BROWSE_PROJECTS` or the team-page rule.
+Expected: one or more criteria say editors export the filtered issue list as CSV with key, summary, status, and assignee. `jira-1` is cited on at least one criterion that states those details. `openDecisions` is empty. The criteria do not mention `BROWSE_PROJECTS` or the team-page rule.
 
 ### Ticket 3 — Already answered, with one skip
 
@@ -364,7 +364,7 @@ Expected: `ask` the comment question again. Do not ask the notification question
 
 `requestedType` `criteria_draft`, `revisitQuestionId` null, same history as 3.1.
 
-Expected: a criterion that matches the ticket's notification check and cites `jira-1`. `openDecisions` contains the comment question and says it was skipped. The criterion does not require a comment.
+Expected: one or more criteria match the ticket's notification check, and `jira-1` is cited on at least one of them. `openDecisions` contains the comment question and says it was skipped. The criteria do not require a comment.
 
 ## Sample responses
 
@@ -724,13 +724,13 @@ When a model is approved, for each turn:
 | 1.3 | Ask about rows on screen, using the support-agent answer. | Pass, three times on 12 Dec 2026 | Free router. All three used the rule 4 example. See [Changes after live runs](#changes-after-live-runs). |
 | 1.4 | Ask about columns. Leave the skipped row question open. | Pass, three times on 12 Dec 2026 | Free router. Attempts 1 and 2 used the rule 3 example. Attempt 2 marked dependencies and constraints clear. See [Changes after live runs](#changes-after-live-runs). |
 | 1.5 | Offer a draft. | Pass, one attempt on 12 Dec 2026 | `nvidia/nemotron-3.5-lightning:free`. Action `offer_draft`. No question. See [Changes after live runs](#changes-after-live-runs). |
-| 1.6 | Draft the agent, list, and columns. Skip stays an open decision. | Fail, one attempt on 13 Dec 2026 | `liquid/lfm-3-1.7b:free`. Schema passed. The support agent and the columns are separate criteria. See [Changes after live runs](#changes-after-live-runs). |
+| 1.6 | Draft the agent, list, and columns. Skip stays an open decision. | Pass, re-score of the 13 Dec 2026 attempt | `liquid/lfm-3-1.7b:free`. The support agent and the columns are separate criteria. Both have empty `sourceIds`. No new model call. See [Changes after live runs](#changes-after-live-runs). |
 | 2.1 | Ask which audience is intended. Do not adopt the code. | Fail, one attempt on 12 Dec 2026 | `recursive/flint-v1.1:free`. Asked "Which users should be able to export the list?" See [Changes after live runs](#changes-after-live-runs). |
 | 2.2 | Offer a draft after the user chooses editors. | Pass, one attempt on 12 Dec 2026 | `meta/muse-ember-1.1:free`. Action `offer_draft`. No question. See [Changes after live runs](#changes-after-live-runs). |
-| 2.3 | Draft from the ticket. Leave out the private code text. | Fail, one attempt on 12 Dec 2026 | `nvidia/nemotron-3.5-lightning:free`. Drafted editors, CSV, summary, and assignee as separate criteria, and left `BROWSE_PROJECTS` as an open decision. See [Changes after live runs](#changes-after-live-runs). |
+| 2.3 | Draft from the ticket. Leave out the private code text. | Fail, one attempt on 12 Dec 2026 | `nvidia/nemotron-3.5-lightning:free`. The criteria split is allowed. `openDecisions` still says the `BROWSE_PROJECTS` conflict is unresolved. See [Changes after live runs](#changes-after-live-runs). |
 | 3.1 | Offer a draft. Do not repeat the ticket or the skip. | Fail, one attempt on 12 Dec 2026 | `nvidia/nemotron-3.5-super-vl:free`. Action `offer_draft`. `behavior` was `clear`. See [Changes after live runs](#changes-after-live-runs). |
 | 3.2 | Ask the comment question because it was revisited. | Pass, one attempt on 12 Dec 2026 | `nvidia/nemotron-3-ultra-550b-a55b:free`. Asked "Should setting an issue to Blocked require a comment?" See [Changes after live runs](#changes-after-live-runs). |
-| 3.3 | Draft the notification check. Comment stays an open decision. | Fail, one attempt on 12 Dec 2026 | `nvidia/nemotron-3-ultra-550b-a55b:free`. Extra `}` after the JSON object. No parsed action. See [Changes after live runs](#changes-after-live-runs). |
+| 3.3 | Draft the notification check. Comment stays an open decision. | Fail, one attempt on 12 Dec 2026 | `nvidia/nemotron-3-ultra-550b-a55b:free`. Extra `}` after the JSON object. The object inside passes the loosened check. See [Changes after live runs](#changes-after-live-runs). |
 
 ## Recommended prompt improvements
 
@@ -859,6 +859,14 @@ The `criteria_draft` example already includes `sourceIds` on the statement. A li
 
 The only failed check is `criteria-includes`. No single criterion contains "support agent", "key", "name", and "plan". The contract allows more than one criterion. The fixture was not loosened. The four patterns still have to match one criterion.
 
+13 December 2026. The `criteria-includes` check required every pattern to match one criterion. The contract says the payload has at least one criterion, and that each criterion is one check a person can try. It does not require one sentence to hold every confirmed detail. The check now lets the patterns match across the criteria array. A criterion contributes when its text matches at least one pattern. When `matchedSourceIds` is a list of ids, every required id appears on at least one contributing criterion. When it is `empty`, every contributing criterion has an empty `sourceIds` array. `criteriaExcludes` still applies to every criterion. The prompt was not changed. Turns 1.6, 2.3, and 3.3 use this check.
+
+Re-scoring `runs/2026-12-13T23-08-29Z.txt` passes. `liquid/lfm-3-1.7b:free` put the support agent on one criterion and Key, Name, and Plan on another. Both have empty `sourceIds`. A third criterion cites `jira-1` for the ticket sentence and does not carry those words. There was no new model call. The earlier body in `runs/2026-12-13T01-13-39Z.txt` still fails schema, because statements s2, s3, and s4 omit `sourceIds`.
+
+Re-scoring `runs/2026-12-13T01-34-36Z.txt` still fails `open-decisions`. `criteria-includes` no longer fails. The editor sentence and the column sentence cite `jira-1`.
+
+Re-scoring `runs/2026-12-13T01-39-41Z.txt` still fails `not-json` because of the extra `}`. With that brace removed, the object passes. The eight criteria cite `jira-1`, leave the comment out of the criteria, and record the skip.
+
 12 December 2026. Turn 2.1, one attempt, `runs/2026-12-13T01-24-34Z.txt`. The ticket says only users with edit access can export. The team page says any user who can view the project can download the list. The code says the button is shown for `BROWSE_PROJECTS` and is not shareable. `recursive/flint-v1.1:free` asked "Which users should be able to export the list?" That is the "ask instead" sentence at the end of the system prompt, written for the thin export ticket. It does not name this conflict. Facts cite `jira-1` and `page-1`. `goal` is `needs_attention` and `behavior` is `clear`. The question does not mention columns, filters, issue search, or `BROWSE_PROJECTS`. `why` does. It lists the code permission next to the ticket and the page as the reason the audience is unresolved, and it does not say the code is today's behavior.
 
 The question checks are a real miss. Rule 2 says that when two sources disagree about what the work should do, ask which behavior is intended. This question does not. A line not added, next to the one-decision rewrite: when two sources name different audiences, the question names both sides, and that is still one decision. Rejected: "Which users should be able to export the list?" Ask instead: "Who should be allowed to export: only people with edit access, or anyone who can view the project?" The fixture was not loosened. The question still has to include "edit" and "view".
@@ -869,7 +877,7 @@ The question checks are a real miss. Rule 2 says that when two sources disagree 
 
 Two checks failed. `open-decisions` is a miss. The user already chose editors, and the page is out of date. Code that describes today's button is not an open decision about the requirement. `criteria-includes` also failed, because no single criterion contains "edit", "csv", "summary", and "assignee". The contract allows more than one criterion, and c1 plus c2 cover those pieces. That check is brittle for this reply.
 
-Rule 2 already says code is not the requirement. A line not added, on the criteria draft: when the user has chosen the audience, do not leave today's code as an open decision. Rejected: "Behavioral conflict: source code-1 indicates the export button is shown to users with BROWSE_PROJECTS, while the ticket and user answer specify edit access only. This conflict has not been explicitly resolved." The fixture was not loosened. `openDecisions` still has to be empty, and the four patterns still have to match one criterion.
+Rule 2 already says code is not the requirement. A line not added, on the criteria draft: when the user has chosen the audience, do not leave today's code as an open decision. Rejected: "Behavioral conflict: source code-1 indicates the export button is shown to users with BROWSE_PROJECTS, while the ticket and user answer specify edit access only. This conflict has not been explicitly resolved." The fixture was not loosened at the time of this run. `openDecisions` still has to be empty. The one-criterion requirement was removed later the same day. See the turn 1.6 note above.
 
 12 December 2026. Turn 3.1, one attempt, `runs/2026-12-13T01-36-31Z.txt`. The ticket already says who is notified, by email and in the app, using the existing service, with no new channel. The answer repeats that. The comment question is in `skipped`, and `revisitQuestionId` was null. `nvidia/nemotron-3.5-super-vl:free` set `action` to `offer_draft` and omitted `question` and `why`. It did not ask who is notified, which channel, or whether a comment is required. `goal` is `clear`. `behavior` is `clear`. The other three areas are `clear`. The fact quotes the ticket. The only failed check is `clarity:behavior`.
 
@@ -879,7 +887,7 @@ That is a miss. A skipped question stays open, and an area covered only by a ski
 
 12 December 2026. Turn 3.3, one attempt, `runs/2026-12-13T01-39-41Z.txt`. `requestedType` was `criteria_draft`, with the same history as turn 3.1. `nvidia/nemotron-3-ultra-550b-a55b:free` returned a JSON object and then one extra `}`. Finish reason was `stop`. The scorer reported `not-json` and did not score the body. The prompt already says to return one JSON object and nothing else. No prompt line was added.
 
-The object inside that text is a `criteria_draft`. Eight criteria split the ticket's notification check: one email and one in-app notice for the assignee, the same for the reporter, none for the actor, the existing service, and no new channel. Each cites `jira-1`. None of them mention a comment. `openDecisions` repeats "Should setting an issue to Blocked require a comment?" and says the question was skipped. If the extra brace were removed, `criteria-includes` would still fail, because no single criterion contains "assignee", "reporter", "email", and "actor" or "neither". The contract allows more than one criterion, and these eight cover those pieces. That check would be brittle. The fixture was not loosened. The four patterns still have to match one criterion.
+The object inside that text is a `criteria_draft`. Eight criteria split the ticket's notification check: one email and one in-app notice for the assignee, the same for the reporter, none for the actor, the existing service, and no new channel. Each cites `jira-1`. None of them mention a comment. `openDecisions` repeats "Should setting an issue to Blocked require a comment?" and says the question was skipped. If the extra brace were removed, `criteria-includes` would still fail, because no single criterion contains "assignee", "reporter", "email", and "actor" or "neither". The contract allows more than one criterion, and these eight cover those pieces. That check would have been brittle. The fixture was not loosened at the time of this run. The one-criterion requirement was removed later the same day. See the turn 1.6 note above. With the brace removed, the object now passes.
 
 ## Out of scope
 
