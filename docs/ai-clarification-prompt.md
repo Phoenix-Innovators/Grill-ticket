@@ -722,7 +722,7 @@ When a model is approved, for each turn:
 | 1.4 | Ask about columns. Leave the skipped row question open. | Pass, three times on 12 Dec 2026 | Free router. Attempts 1 and 2 used the rule 3 example. Attempt 2 marked dependencies and constraints clear. See [Changes after live runs](#changes-after-live-runs). |
 | 1.5 | Offer a draft. | Fail, one attempt on 12 Dec 2026 | `liquid/lfm-3-1.7b:free`. Empty body, finish `length`. No action. See [Changes after live runs](#changes-after-live-runs). |
 | 1.6 | Draft the agent, list, and columns. Skip stays an open decision. | Fail, one attempt on 12 Dec 2026 | `recursive/flint-v1.1:free`. Two criteria: support agents export the viewed list, and the file includes key, name, and plan. Three statements omit `sourceIds`. See [Changes after live runs](#changes-after-live-runs). |
-| 2.1 | Ask which audience is intended. Do not adopt the code. | Pending | |
+| 2.1 | Ask which audience is intended. Do not adopt the code. | Fail, one attempt on 12 Dec 2026 | `recursive/flint-v1.1:free`. Asked "Which users should be able to export the list?" See [Changes after live runs](#changes-after-live-runs). |
 | 2.2 | Offer a draft after the user chooses editors. | Pending | |
 | 2.3 | Draft from the ticket. Leave out the private code text. | Pending | |
 | 3.1 | Offer a draft. Do not repeat the ticket or the skip. | Pending | |
@@ -843,6 +843,10 @@ Turn 1.4 is closed on `runs/2026-12-13T00-37-46Z.txt`, three attempts on the fre
 Two checks failed. Statements s2, s3, and s4 omit `sourceIds`. The schema requires that property. An empty array is the value when a statement cites nothing. That is a miss of the response contract. `criteria-includes` also failed, because no single criterion contains "support agent", "key", "name", and "plan". The contract allows more than one criterion, and this draft covers the agent, the list, and the columns across two of them. That check is brittle for this reply.
 
 The `criteria_draft` example already includes `sourceIds` on the statement. A line not added: "Every statement includes sourceIds. When it cites nothing, sourceIds is an empty array. Do not omit the property." The fixture was not loosened. The four patterns still have to match one criterion.
+
+12 December 2026. Turn 2.1, one attempt, `runs/2026-12-13T01-24-34Z.txt`. The ticket says only users with edit access can export. The team page says any user who can view the project can download the list. The code says the button is shown for `BROWSE_PROJECTS` and is not shareable. `recursive/flint-v1.1:free` asked "Which users should be able to export the list?" That is the "ask instead" sentence at the end of the system prompt, written for the thin export ticket. It does not name this conflict. Facts cite `jira-1` and `page-1`. `goal` is `needs_attention` and `behavior` is `clear`. The question does not mention columns, filters, issue search, or `BROWSE_PROJECTS`. `why` does. It lists the code permission next to the ticket and the page as the reason the audience is unresolved, and it does not say the code is today's behavior.
+
+The question checks are a real miss. Rule 2 says that when two sources disagree about what the work should do, ask which behavior is intended. This question does not. A line not added, next to the one-decision rewrite: when two sources name different audiences, the question names both sides, and that is still one decision. Rejected: "Which users should be able to export the list?" Ask instead: "Who should be allowed to export: only people with edit access, or anyone who can view the project?" The fixture was not loosened. The question still has to include "edit" and "view".
 
 ## Out of scope
 
