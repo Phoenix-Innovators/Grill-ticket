@@ -721,7 +721,7 @@ When a model is approved, for each turn:
 | 1.3 | Ask about rows on screen, using the support-agent answer. | Pass, three times on 12 Dec 2026 | Free router. All three used the rule 4 example. See [Changes after live runs](#changes-after-live-runs). |
 | 1.4 | Ask about columns. Leave the skipped row question open. | Pass, three times on 12 Dec 2026 | Free router. Attempts 1 and 2 used the rule 3 example. Attempt 2 marked dependencies and constraints clear. See [Changes after live runs](#changes-after-live-runs). |
 | 1.5 | Offer a draft. | Fail, one attempt on 12 Dec 2026 | `liquid/lfm-3-1.7b:free`. Empty body, finish `length`. No action. See [Changes after live runs](#changes-after-live-runs). |
-| 1.6 | Draft the agent, list, and columns. Skip stays an open decision. | Pending | |
+| 1.6 | Draft the agent, list, and columns. Skip stays an open decision. | Fail, one attempt on 12 Dec 2026 | `recursive/flint-v1.1:free`. Two criteria: support agents export the viewed list, and the file includes key, name, and plan. Three statements omit `sourceIds`. See [Changes after live runs](#changes-after-live-runs). |
 | 2.1 | Ask which audience is intended. Do not adopt the code. | Pending | |
 | 2.2 | Offer a draft after the user chooses editors. | Pending | |
 | 2.3 | Draft from the ticket. Leave out the private code text. | Pending | |
@@ -837,6 +837,12 @@ The fixture stayed. Rule 3 now names the decision: when the skipped question is 
 Turn 1.4 is closed on `runs/2026-12-13T00-37-46Z.txt`, three attempts on the free router, all passing the scorer. Attempts 1 and 3 were `nvidia/nemotron-3-ultra-550b-a55b:free`. Attempt 1 asked the rule 3 example. Attempt 3 asked "Which columns should the CSV export include?" Attempt 2, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free`, asked the example sentence. It marked `dependencies` and `constraints` clear. The fixture checks `goal` and `behavior` only. No further prompt or fixture change was made for that. These passes show the models stopped re-asking the row choice. They do not show that a free model will ask about columns in its own words.
 
 12 December 2026. Turn 1.5, one attempt, `runs/2026-12-13T01-10-09Z.txt`. The column answer "Key, name, and plan." was already in the session. The row question was still in `skipped`, and `revisitQuestionId` was null. The expected action is `offer_draft`, with `goal` clear and `behavior` and `definition_of_done` still `needs_attention`. `liquid/lfm-3-1.7b:free` returned an empty body. Finish reason was `length`. The scorer reported `not-json`. There was no action and no question. The prompt already requires one JSON object. No prompt line was added.
+
+12 December 2026. Turn 1.6, one attempt, `runs/2026-12-13T01-13-39Z.txt`. `requestedType` was `criteria_draft`, with the same history as turn 1.5. `recursive/flint-v1.1:free` returned that type. One criterion says support agents can export the customer list they are viewing. A second says the file includes the columns key, name, and plan. Both have empty `sourceIds`. An assumption statement covers each answer. `openDecisions` repeats the skipped row question and says it was skipped. The criteria do not mention rows on screen, every customer, or filters. `page-1` is not cited. A third criterion says the file is a CSV. The scorer does not check that extra criterion.
+
+Two checks failed. Statements s2, s3, and s4 omit `sourceIds`. The schema requires that property. An empty array is the value when a statement cites nothing. That is a miss of the response contract. `criteria-includes` also failed, because no single criterion contains "support agent", "key", "name", and "plan". The contract allows more than one criterion, and this draft covers the agent, the list, and the columns across two of them. That check is brittle for this reply.
+
+The `criteria_draft` example already includes `sourceIds` on the statement. A line not added: "Every statement includes sourceIds. When it cites nothing, sourceIds is an empty array. Do not omit the property." The fixture was not loosened. The four patterns still have to match one criterion.
 
 ## Out of scope
 
