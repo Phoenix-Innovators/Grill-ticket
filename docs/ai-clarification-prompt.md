@@ -174,7 +174,7 @@ A run passes a turn when all of these hold:
 6. Facts and conclusions cite supplied, readable sources. Excerpts appear in those sources.
 7. Unavailable sources are not cited. Incomplete sources are not extended.
 8. `shareable: false` text does not appear in criteria or in `openDecisions`.
-9. `offer_draft` or a criteria draft appears once a testable criterion can be written, including when some clarity areas still need attention.
+9. `offer_draft` or a criteria draft appears once a testable criterion can be written, including when some clarity areas still need attention. When `revisitQuestionId` matches a skipped question, ask that question instead of offering a draft.
 10. A follow-up explains the current question and does not count as an answer.
 
 ## Example tickets and expected questions
