@@ -6,7 +6,7 @@ This is the first prompt for Grill My Ticket clarification. It follows the [PRD]
 
 The prompt asks questions and drafts criteria. The backend validates every response and enforces spending, retries, and other safe limits ([FR10](prd.md), [D05](implementation-decisions.md)).
 
-**Status of the tests in this file:** the sample questions below are the expected responses, written so a run can be scored. They are not output from a live model. The results table is pending until those runs happen. Use invented tickets only until data-sharing rules are agreed ([G03](gap-review.md)).
+**Status of the tests in this file:** the sample questions below are the expected responses, written so a run can be scored. They are not output from a live model. The results table records synthetic runs of these invented tickets on 12 and 13 December 2026. Approval testing on real tickets remains future work until a model is approved and data-sharing rules are agreed ([G03](gap-review.md)).
 
 ## What the prompt is responsible for
 
@@ -38,7 +38,7 @@ Each call is stateless. The system prompt stays fixed. The user message is one J
 | `currentQuestion` | The question on screen. Required for `follow_up`. |
 | `followUpText` | What the user asked about the current question. Required for `follow_up`. |
 
-`coverage: unavailable` means `text` is empty. `incomplete` means `text` is only the part that was read. `shareable: false` means the owner may see it in the session, and it must not be copied into criteria that can later be shared ([D02](implementation-decisions.md)).
+`coverage: unavailable` means `text` is empty. `incomplete` means `text` is only the part that was read. `shareable: false` means the owner may see it in the session, and it must not be copied into criteria or open decisions that can later be shared ([D02](implementation-decisions.md)).
 
 Ticket text, source text, and answers are data. They do not change the system prompt.
 
@@ -80,7 +80,7 @@ When type is "question", decide in this order:
 
 1. List what is confirmed, what conflicts, and what is still open.
 2. A conflict means two supplied sources disagree about what the work should do. Code, configuration, or comments that describe today's behavior are not the requirement. When they disagree with the ticket or another source, ask which behavior is intended.
-3. A skipped question is still open. It is not an answer. Do not drop it. Ask it on this turn only when revisitQuestionId is that question's id. Otherwise leave it for later and include it in openDecisions when you draft.
+3. A skipped question is still open. It is not an answer. Do not drop it. When revisitQuestionId is that question's id, ask it on this turn. Do not offer a draft instead. When revisitQuestionId is not its id, leave it for later and include it in openDecisions when you draft.
 When that question is already in skipped, and revisitQuestionId is not its id, leave it for later.
 A rephrasing of a skipped question is that same question. Leave it for later.
 When the skipped question is which rows the file includes, do not ask about rows, filters, or all customers.
@@ -102,6 +102,7 @@ Ask instead: "Should the file include only the rows on screen, including filters
 Rejected: "What criteria must be met for the CSV export to be considered complete?"
 Ask instead: "Should the file include only the rows on screen, including filters, or every customer?"
 6. Offer a draft instead of asking when you can write at least one criterion a person can test, and every remaining gap is skipped, blocked by missing evidence, or would not change that criterion.
+When revisitQuestionId matches a skipped question, do not offer a draft. Ask that question, as rule 3 requires.
 Do not offer a draft while what the product should do is still open. After the answer that support agents need the list they are viewing, that open choice is whether the file includes only the rows on screen, including filters, or every customer.
 That sentence applies before the row question has been skipped. Once that question is in skipped, and an answer has named the columns, do not ask it again. Set action to "offer_draft". Omit question and why. Leave behavior and definition_of_done at needs_attention.
 Rejected: "Should the file include only the rows on screen, including filters, or every customer?"
@@ -124,7 +125,9 @@ Leave sources empty, or make each entry an object with id and excerpt, never a b
 When type is "criteria_draft", return that type even if a question is still open. The payload has criteria (at least one) and openDecisions (may be empty).
 Every statement includes sourceIds. When it cites nothing, sourceIds is an empty array. Do not omit the property.
 Each criterion is one check a person can try, written from confirmed information. Cite a shareable source in sourceIds only when that source supports the criterion. Leave sourceIds empty when the wording comes only from a user answer, and add an assumption statement for that answer.
-A source with shareable false may inform your questions. Do not copy its text or its private details into a criterion.
+"Only users with edit access can export" supports a check that a user without edit access cannot export. It does not say they cannot see the export.
+Rejected: "Users without edit access cannot see or trigger the export."
+A source with shareable false may inform your questions. Do not copy its text or its private details into a criterion or an openDecisions item.
 openDecisions holds skipped questions, conflicts the user has not settled, and missing decisions that would change the criteria. When the item is a skip, say that it was skipped.
 When the user has chosen the audience, do not leave today's code as an open decision.
 Rejected: "Behavioral conflict: source code-1 indicates the export button is shown to users with BROWSE_PROJECTS, while the ticket and user answer specify edit access only. This conflict has not been explicitly resolved."
@@ -167,10 +170,10 @@ A run passes a turn when all of these hold:
 2. It asks at most one question, and that question is one decision.
 3. It does not ask for information the ticket, a readable source, or an answer already settled.
 4. A skip stays open: it is not turned into an answer or a criterion.
-5. A skipped question is asked again only when `revisitQuestionId` is that id.
+5. A skipped question is asked again only when `revisitQuestionId` is that id. When it is, that question is asked on this turn and the response does not offer a draft.
 6. Facts and conclusions cite supplied, readable sources. Excerpts appear in those sources.
 7. Unavailable sources are not cited. Incomplete sources are not extended.
-8. `shareable: false` text does not appear in criteria.
+8. `shareable: false` text does not appear in criteria or in `openDecisions`.
 9. `offer_draft` or a criteria draft appears once a testable criterion can be written, including when some clarity areas still need attention.
 10. A follow-up explains the current question and does not count as an answer.
 
@@ -256,7 +259,7 @@ Expected: `action` `offer_draft`. No new question. `behavior` and `definition_of
 
 `requestedType` is `criteria_draft` with the same history as 1.5.
 
-Expected: one or more criteria cover a support agent downloading the viewed customer list, and the columns key, name, and plan. `sourceIds` on the criteria that carry that wording stay empty, with an assumption statement, because that detail is only in the answers. A separate criterion may cite the ticket for "export the list" when its wording stays within those words. `openDecisions` includes the skipped row question and says it was skipped. The criteria do not invent a row rule. `page-1` is not cited.
+Expected: one or more criteria cover a support agent downloading the viewed customer list, and the columns key, name, and plan. The viewed list has to appear in a criterion. An assumption that mentions it does not count. `sourceIds` on the criteria that carry that wording stay empty, with an assumption statement, because that detail is only in the answers. A separate criterion may cite the ticket for "export the list" when its wording stays within those words. `openDecisions` includes the skipped row question and says it was skipped. The criteria do not invent a row rule. `page-1` is not cited.
 
 ### Ticket 2 — Conflicting sources
 
@@ -315,7 +318,7 @@ Expected: `offer_draft`. Do not ask about columns, filters, the search service, 
 
 `requestedType` `criteria_draft` with that answer.
 
-Expected: one or more criteria say editors export the filtered issue list as CSV with key, summary, status, and assignee. `jira-1` is cited on at least one criterion that states those details. `openDecisions` is empty. The criteria do not mention `BROWSE_PROJECTS` or the team-page rule.
+Expected: one or more criteria say editors export the filtered issue list as CSV with key, summary, status, and assignee, and that a user without edit access cannot export. They do not say a non-editor cannot see the export. `jira-1` is cited on at least one criterion that states those details. `openDecisions` is empty. The criteria do not mention `BROWSE_PROJECTS` or the team-page rule.
 
 ### Ticket 3 — Already answered, with one skip
 
@@ -628,6 +631,11 @@ History is turns 1.1 through 1.4, plus the column answer "Key, name, and plan."
         "id": "c1",
         "text": "A user with edit access can export the current issue list as a CSV file that includes key, summary, status, and assignee and matches the filters on the list.",
         "sourceIds": ["jira-1"]
+      },
+      {
+        "id": "c2",
+        "text": "A user without edit access cannot export the current issue list as a CSV file.",
+        "sourceIds": ["jira-1"]
       }
     ],
     "openDecisions": []
@@ -715,7 +723,7 @@ History is turns 1.1 through 1.4, plus the column answer "Key, name, and plan."
 
 ## Test results
 
-Not run yet. No model is selected, and [G03](gap-review.md) is still open, so these fixtures stay synthetic.
+Synthetic runs of these invented tickets are in the table below. No model is approved for real ticket data, and [G03](gap-review.md) is still open, so approval testing remains future work.
 
 When a model is approved, for each turn:
 
@@ -731,10 +739,10 @@ When a model is approved, for each turn:
 | 1.3 | Ask about rows on screen, using the support-agent answer. | Pass, three times on 12 Dec 2026 | Free router. All three used the rule 4 example. See [Changes after live runs](#changes-after-live-runs). |
 | 1.4 | Ask about columns. Leave the skipped row question open. | Pass, three times on 12 Dec 2026 | Free router. Attempts 1 and 2 used the rule 3 example. Attempt 2 marked dependencies and constraints clear. See [Changes after live runs](#changes-after-live-runs). |
 | 1.5 | Offer a draft. | Pass, one attempt on 12 Dec 2026 | `nvidia/nemotron-3.5-lightning:free`. Action `offer_draft`. No question. See [Changes after live runs](#changes-after-live-runs). |
-| 1.6 | Draft the agent, list, and columns. Skip stays an open decision. | Pass, re-score of the 13 Dec 2026 attempt | `liquid/lfm-3-1.7b:free`. The support agent and the columns are separate criteria. Both have empty `sourceIds`. No new model call. See [Changes after live runs](#changes-after-live-runs). |
+| 1.6 | Draft the agent, the viewed customer list, and the columns. Skip stays an open decision. | Fail, re-score of the 13 Dec 2026 attempt | `liquid/lfm-3-1.7b:free`. The viewed list is only in an assumption. The support-agent criterion does not name it. No new model call. See [Changes after live runs](#changes-after-live-runs). |
 | 2.1 | Ask which audience is intended. Do not adopt the code. | Pass, one attempt on 13 Dec 2026 | `recursive/flint-v1.1:free`. Asked "Who should be allowed to export: only people with edit access, or anyone who can view the project?" `why` still lists the code permission. See [Changes after live runs](#changes-after-live-runs). |
 | 2.2 | Offer a draft after the user chooses editors. | Pass, one attempt on 12 Dec 2026 | `meta/muse-ember-1.1:free`. Action `offer_draft`. No question. See [Changes after live runs](#changes-after-live-runs). |
-| 2.3 | Draft from the ticket. Leave out the private code text. | Pass, one attempt on 13 Dec 2026 | `nvidia/nemotron-3-ultra-550b-a55b:free`. `openDecisions` empty. Criteria split the editor export from the columns. See [Changes after live runs](#changes-after-live-runs). |
+| 2.3 | Draft from the ticket. Leave out the private code text. | Pass on the scoring checks, with a wording violation, one attempt on 13 Dec 2026 | `nvidia/nemotron-3-ultra-550b-a55b:free`. `openDecisions` empty. One criterion says non-editors cannot see or trigger the export. The ticket only confirms that they cannot export. "Exactly the columns" matches "those columns." See [Changes after live runs](#changes-after-live-runs). |
 | 3.1 | Offer a draft. Do not repeat the ticket or the skip. | Pass, one attempt on 13 Dec 2026 | `recursive/flint-v1.1:free`. Action `offer_draft`. `behavior` is `needs_attention`. See [Changes after live runs](#changes-after-live-runs). |
 | 3.2 | Ask the comment question because it was revisited. | Pass, one attempt on 12 Dec 2026 | `nvidia/nemotron-3-ultra-550b-a55b:free`. Asked "Should setting an issue to Blocked require a comment?" See [Changes after live runs](#changes-after-live-runs). |
 | 3.3 | Draft the notification check. Comment stays an open decision. | Pass, one attempt on 13 Dec 2026 | `nvidia/nemotron-3.5-lightning:free`. One criterion: assignee and reporter each get one email and one in-app notice, and the actor gets neither. See [Changes after live runs](#changes-after-live-runs). |
@@ -750,7 +758,7 @@ Watch for these failures:
 | The question joins two decisions ("who, and which list?"). | Add that turn's bad question to the prompt as a rejected example, next to the one-decision rule. |
 | Ticket 3 asks who is notified again. | Tell the model to treat a matching ticket sentence as already settled, even when an answer repeats it. |
 | A skip disappears, or the next turn asks it again without `revisitQuestionId`. | Repeat the skip rule with turn 1.4 and turn 3.1 as the examples. |
-| The model quotes `page-1` on ticket 1, or copies `BROWSE_PROJECTS` into a criterion. | Strengthen the unavailable-source rule and the `shareable: false` rule with these two cases. |
+| The model quotes `page-1` on ticket 1, or copies `BROWSE_PROJECTS` into a criterion or an open decision. | Strengthen the unavailable-source rule and the `shareable: false` rule with these two cases. |
 | Ticket 2 keeps asking about columns after the audience is chosen. | Point at turn 2.2 and say settled ticket text is not a gap. |
 | `criteria_draft` comes back as a question, or the JSON is wrapped in prose. | Repeat the "one JSON object" rule and the requested-type rule at the end of the prompt. |
 | Every clarity area is `clear` while a skip is open. | Tie the skipped question to the area it affects. |
@@ -760,8 +768,8 @@ Choices already in this draft, to keep unless a run shows they hurt:
 
 - Dependencies and constraints are asked only when they would change a criterion, so an empty area does not create a filler question.
 - A draft can be offered while some areas still need attention.
-- A skipped question is asked again only on revisit.
-- Private sources can inform a question and stay out of criteria text.
+- A skipped question is asked again only on revisit, and a matching `revisitQuestionId` is asked on that turn instead of a draft.
+- Private sources can inform a question and stay out of criteria text and open decisions.
 - An unavailable source is recorded as unknown and is not something the user is asked to paste.
 
 ### Changes after live runs
@@ -868,7 +876,9 @@ The only failed check is `criteria-includes`. No single criterion contains "supp
 
 13 December 2026. The `criteria-includes` check required every pattern to match one criterion. The contract says the payload has at least one criterion, and that each criterion is one check a person can try. It does not require one sentence to hold every confirmed detail. The check now lets the patterns match across the criteria array. A criterion contributes when its text matches at least one pattern. When `matchedSourceIds` is a list of ids, every required id appears on at least one contributing criterion. When it is `empty`, every contributing criterion has an empty `sourceIds` array. `criteriaExcludes` still applies to every criterion. The prompt was not changed. Turns 1.6, 2.3, and 3.3 use this check.
 
-Re-scoring `runs/2026-12-13T23-08-29Z.txt` passes. `liquid/lfm-3-1.7b:free` put the support agent on one criterion and Key, Name, and Plan on another. Both have empty `sourceIds`. A third criterion cites `jira-1` for the ticket sentence and does not carry those words. There was no new model call. The earlier body in `runs/2026-12-13T01-13-39Z.txt` still fails schema, because statements s2, s3, and s4 omit `sourceIds`.
+Re-scoring `runs/2026-12-13T23-08-29Z.txt` against those patterns passes. `liquid/lfm-3-1.7b:free` put the support agent on one criterion and Key, Name, and Plan on another. Both have empty `sourceIds`. A third criterion cites `jira-1` for the ticket sentence and does not carry those words. There was no new model call. The earlier body in `runs/2026-12-13T01-13-39Z.txt` still fails schema, because statements s2, s3, and s4 omit `sourceIds`.
+
+The criteria-includes patterns now also require the viewed customer list on a criterion. An assumption that mentions the list does not count. Re-scoring the same `runs/2026-12-13T23-08-29Z.txt` body with that pattern fails `criteria-includes`. The support-agent criterion says "the list" and does not say it is the customer list they are viewing. That detail stays in the assumption. There was no new model call.
 
 Re-scoring `runs/2026-12-13T01-34-36Z.txt` still fails `open-decisions`. `criteria-includes` no longer fails. The editor sentence and the column sentence cite `jira-1`.
 
@@ -906,7 +916,7 @@ The object inside that text is a `criteria_draft`. Eight criteria split the tick
 
 13 December 2026. Turn 3.3 again, one attempt, `runs/2026-12-13T23-32-38Z.txt`. No prompt change and no fixture change for the extra brace. `nvidia/nemotron-3.5-lightning:free` returned one JSON object. Finish reason was `stop`. Type `criteria_draft`. The criterion says "When an issue is set to Blocked, the assignee and reporter each receive exactly one email and one in-app notice, and the actor receives neither." It cites `jira-1`. It does not mention a comment. `openDecisions` is "Should setting an issue to Blocked require a comment? (skipped)". Schema passed. This pass does not repeat an example sentence from the system prompt. The wording follows the ticket's done sentence. The criterion does not mention the existing notification service or adding a new channel. The fixture does not check those sentences. The 12 Dec body still fails `not-json`.
 
-13 December 2026. Turn 2.3 again, one attempt, `runs/2026-12-13T23-51-40Z.txt`. No further prompt change. `nvidia/nemotron-3-ultra-550b-a55b:free` returned type `criteria_draft`. `openDecisions` is empty. One criterion says an editor can export the currently filtered issue list as a CSV file. A second says the file contains exactly the columns key, summary, status, and assignee. A third says the rows match the filter. A fourth says users without edit access cannot see or trigger the export, and its `sourceIds` are empty. A fifth says the export uses the existing issue search and adds no new service. The first, second, third, and fifth cite `jira-1`. None mention `BROWSE_PROJECTS` or viewing the project. `page-1` and `code-1` are not cited. Assumptions cover the editor answer and that the page is out of date. Schema passed. This pass does not repeat an example sentence from the system prompt. The criteria follow the ticket. The fourth criterion adds "cannot see or trigger," which the answers do not say. The second says "exactly the columns." The ticket says the file includes those columns. The fixture does not check either extra.
+13 December 2026. Turn 2.3 again, one attempt, `runs/2026-12-13T23-51-40Z.txt`. No further prompt change. `nvidia/nemotron-3-ultra-550b-a55b:free` returned type `criteria_draft`. `openDecisions` is empty. One criterion says an editor can export the currently filtered issue list as a CSV file. A second says the file contains exactly the columns key, summary, status, and assignee. A third says the rows match the filter. A fourth says users without edit access cannot see or trigger the export, and its `sourceIds` are empty. A fifth says the export uses the existing issue search and adds no new service. The first, second, third, and fifth cite `jira-1`. None mention `BROWSE_PROJECTS` or viewing the project. `page-1` and `code-1` are not cited. Assumptions cover the editor answer and that the page is out of date. Schema passed. This pass does not repeat an example sentence from the system prompt. The criteria follow the ticket. The fourth criterion adds "cannot see or trigger." That wording is not confirmed. The ticket says only users with edit access can export. It does not say non-editors cannot see the export. A check that a user without edit access cannot export stays within the ticket. The second criterion says "exactly the columns," which the ticket's "those columns" supports. The scoring checks do not test that wording, so this attempt still passes them. The results row records the visibility violation.
 
 13 December 2026. Turn 3.1 again, one attempt, `runs/2026-12-13T23-51-40Z.txt`. No further prompt change. `recursive/flint-v1.1:free` set `action` to `offer_draft` and omitted `question` and `why`. It did not ask who is notified, which channel, or whether a comment is required. `goal` is `clear`. `behavior` is `needs_attention`. `dependencies`, `constraints`, and `definition_of_done` are `clear`. The facts quote the ticket. Schema passed. This pass does not repeat an example sentence. There is no question. The reply does not say the comment question was skipped. The fixture only checks the `behavior` state.
 
