@@ -1,0 +1,62 @@
+import { MODEL, PROVIDER_URL, TIMEOUT_MS, MAX_ATTEMPTS, MAX_REPLY_TOKENS } from './settings.mjs';
+import { checkReply } from './checkReply.mjs';
+
+function withTimeout(promise, ms) {
+    let timer;
+    const timeout = new Promise((resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('timeout')), ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+export async function callModel({ instructions, request, apiKey, fetchFn, timeoutMs = TIMEOUT_MS }) {
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+        let response;
+        try {
+            response = await withTimeout(fetchFn(PROVIDER_URL, {
+                method: 'POST',
+                headers: {
+                    Authorization: `Bearer ${apiKey}`,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    model: MODEL,
+                    max_tokens: MAX_REPLY_TOKENS,
+                    response_format: { type: 'json_object' },
+                    messages: [
+                        { role: 'system', content: instructions },
+                        { role: 'user', content: JSON.stringify(request) },
+                    ],
+                }),
+            }), timeoutMs);
+        } catch {
+            return { ok: false, code: 'AI_UNCONFIRMED' };
+        }
+
+        if (response.status === 429) {
+            return { ok: false, code: 'AI_LIMIT_REACHED' };
+        }
+        if (!response.ok) {
+            continue;
+        }
+
+        let data;
+        try {
+            data = await response.json();
+        } catch {
+            continue;
+        }
+
+        const choice = data.choices && data.choices[0];
+        const badEndings = ['length', 'content_filter', 'error'];
+        if (!choice || !choice.message || badEndings.includes(choice.finish_reason)) {
+            continue;
+        }
+
+        const result = checkReply(choice.message.content, request);
+        if (result.ok) {
+            return result;
+        }
+    }
+    return { ok: false, code: 'AI_FAILED' };
+}
