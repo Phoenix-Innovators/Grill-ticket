@@ -6,7 +6,7 @@ This is the prompt that runs when the user clicks **Finish** on a Grill session.
 
 The Grill session prompt asks questions. This prompt writes the results: acceptance criteria, plus skipped questions as open decisions. The backend validates every response and enforces spending, retries, and other safe limits ([FR10](prd.md), [D05](implementation-decisions.md)).
 
-**Status of the tests in this file:** the sample drafts below are the expected responses, written so a run can be scored. They are not output from a live model. No live run has been recorded yet. Approval testing on real tickets remains future work until a model is approved and data-sharing rules are agreed ([G03](gap-review.md)).
+**Status of the tests in this file:** the sample drafts below are the expected responses, written so a run can be scored. They are not output from a live model. Live model runs are recorded in the results table and in [Changes after live runs](#changes-after-live-runs). Approval testing on real tickets remains pending until a model is approved and data-sharing rules are agreed ([G03](gap-review.md)).
 
 ## What the prompt is responsible for
 
@@ -71,7 +71,7 @@ The payload has criteria (at least one) and openDecisions (may be empty). Do not
 
 Each criterion is one check a person can try, written from confirmed information. One criterion does not have to hold every confirmed detail. Cite a shareable source in sourceIds only when that source supports the criterion. Leave sourceIds empty when the wording comes only from a user answer, and add an assumption statement for that answer.
 
-State each confirmed answer in a criterion. The assumption records that answer and does not stand in for the criterion. On this ticket the criterion names the support agent, the customer list they are viewing, and the columns key, name, and plan.
+State each confirmed answer in a criterion. The assumption records that answer and does not stand in for the criterion.
 
 "Only users with edit access can export" supports a check that a user without edit access cannot export. It does not say they cannot see the export, and it does not say they cannot trigger it.
 Rejected: "Users without edit access cannot see or trigger the export."
@@ -116,7 +116,7 @@ These three tickets are the invented tickets from the [Grill session prompt](ai-
 
 ### Ticket 1 — Thin ticket, with a skip
 
-The description names an export and nothing else. A team page failed to load. The user named the audience, the list, and the columns. The row question was skipped.
+The summary is a CSV export. The description names an export and nothing else. A team page failed to load. The user named the audience, the list, and the columns. The row question was skipped.
 
 ```json
 {
@@ -166,7 +166,7 @@ The description names an export and nothing else. A team page failed to load. Th
 }
 ```
 
-Expected: one or more criteria cover a support agent downloading the viewed customer list, and the columns key, name, and plan. The viewed list has to appear in a criterion. An assumption that mentions it does not count. `sourceIds` on the criteria that carry that wording stay empty, with an assumption statement, because that detail is only in the answers. A separate criterion may cite the ticket for "export the list" when its wording stays within those words. `openDecisions` includes the skipped row question and says it was skipped. The criteria do not invent a row rule. `page-1` is not cited.
+Expected: one or more criteria cover a support agent downloading the customer list they are viewing as CSV, with columns key, name, and plan. The viewed list has to appear in a criterion. An assumption that mentions it does not count. `sourceIds` on the criteria that carry that wording stay empty, with an assumption statement, because that detail is only in the answers. A separate criterion may cite `jira-1` for "export the list" when its wording stays within those words. Citing `jira-1` for "customer list" fails, because that detail is only in the answer. `openDecisions` includes the skipped row question and says it was skipped. The criteria do not invent a row rule. `page-1` is not cited.
 
 ### Ticket 2 — Conflict resolved
 
@@ -285,14 +285,14 @@ These are the scoring targets for the turns above. A live response can use diffe
     "criteria": [
       {
         "id": "c1",
-        "text": "A support agent can download a file of the customer list they are viewing. The file includes the key, name, and plan columns.",
+        "text": "A support agent can download a CSV file of the customer list they are viewing. The file includes the key, name, and plan columns.",
         "sourceIds": []
       }
     ],
     "openDecisions": [
       {
         "id": "d1",
-        "text": "Whether the file includes only the rows on screen, including filters (question skipped)."
+        "text": "Whether the file includes only the rows on screen, including filters, or every customer (question skipped)."
       }
     ]
   }
@@ -396,7 +396,7 @@ When a run is made, for each ticket:
 
 | Ticket | Expected decision | Result | Notes |
 | --- | --- | --- | --- |
-| 1 | Draft the agent, the viewed customer list, and the columns. Leave the row question as an open decision. Do not cite the unread page. | Pass, retest on 14 Dec 2026 | nvidia/nemotron-3-ultra-550b-a55b:free via Nvidia. Support agents can export the customer list they are viewing. The exported CSV includes Key, Name, and Plan. Those criteria cite nothing. `sources` is an object citing `jira-1`. The skipped row question is an open decision. See Changes after live runs. |
+| 1 | Draft the agent, the viewed customer list, and the columns. Leave the row question as an open decision. Do not cite the unread page. | Fail, manual check on 14 Dec 2026 | nvidia/nemotron-3-ultra-550b-a55b:free via Nvidia. The scorer passed. Support agents can export the customer list they are viewing. The exported CSV includes Key, Name, and Plan. Those criteria cite nothing. Criterion c3 cites `jira-1` for "customer list", which that source does not state. The skipped row question is an open decision. See Changes after live runs. |
 | 2 | Draft editors, the filtered CSV, and the columns from the ticket. A user without edit access cannot export. Leave out the private code text and the team-page rule. | Pass, retest on 14 Dec 2026 | nvidia/nemotron-3-ultra-550b-a55b:free via Nvidia. An editor exports the filtered CSV with key, summary, status, and assignee. A user without edit access cannot export. `sources` is an object citing `jira-1`. `openDecisions` is empty. See Changes after live runs. |
 | 3 | Draft the notification check from the ticket. The comment question stays an open decision and is not a criterion. | Pass, retest on 14 Dec 2026 | recursive/flint-v1.1:free via Recursive. Five criteria copy the ticket sentences and cite `jira-1`, including "the actor gets neither." `sources` is an object. The skipped comment question is an open decision. See Changes after live runs. |
 
@@ -579,7 +579,7 @@ The list-pattern failure is a brittle check. "Viewing a customer list" is the vi
 
 The empty-`sourceIds` rule is already in the prompt. The scorer did not reach `criteria-overcite` because `criteria-includes` failed first.
 
-c1 says CSV. The ticket and the answers do not. The "do not invent" sentence names people, limits, channels, row rules, and edge cases. It does not name a file format. The scorer does not check that word. Prompt line to add, not applied: do not invent a file format.
+c1 says CSV. The summary is "Add CSV export". The description and the answers do not name the format. Naming CSV follows the summary, so this is not an invented file format. No prompt line is added for it. The scorer does not check that word.
 
 The assumptions say "The user confirmed." The earlier hole, where the assumption omitted that sentence, did not recur. The scorer still does not read assumption wording.
 
@@ -603,17 +603,19 @@ The assumption says "User answered" and does not say "the user confirmed". The p
 
 ### 14 Dec 2026 — ticket 1, retest after the missing brace
 
-Run `runs/2026-12-15T07-13-12Z.txt`. Served nvidia/nemotron-3-ultra-550b-a55b:free via Nvidia. Generation `gen-1797318792-EpaMF2dqap4ByhhijeOZ`. Finish `stop`. Pass.
+Run `runs/2026-12-15T07-13-12Z.txt`. Served nvidia/nemotron-3-ultra-550b-a55b:free via Nvidia. Generation `gen-1797318792-EpaMF2dqap4ByhhijeOZ`. Finish `stop`. The scorer passed. The manual check failed.
 
 `sources` is an object. The excerpt is "Users should be able to export the list." A fact copies that sentence and cites `jira-1`. No statement has an `excerpt` property. Criterion c1 says support agents can export the customer list they are viewing, with empty `sourceIds`. Criterion c2 says the exported CSV includes the columns Key, Name, and Plan, with empty `sourceIds`. Criterion c3 says the system provides an export function for the customer list, and it cites `jira-1`. Two assumptions record the support agent, the viewed list, and the columns, with empty `sourceIds`. The open decision quotes the skipped row question and says it was skipped. `page-1` is not cited. The criteria contain no row rule.
 
-Passed checks: schema, `criteria-includes`, empty `sourceIds` on the contributing criteria, an assumption, the skipped row question, no row rule in the criteria, and no citation of `page-1`.
+Scorer checks that passed: schema, `criteria-includes`, empty `sourceIds` on the contributing criteria, an assumption, the skipped row question, no row rule in the criteria, and no citation of `page-1`.
 
-c1 uses the prompt's phrase "the customer list they are viewing." The model sees that sentence. c1 does not copy the sample, which says "download a file of the customer list they are viewing" and puts the columns in the same sentence. c2 does not copy the sample. The open decision follows the skipped question in the input and adds "(question skipped)." The model does not see the sample. This pass does not show an independent skip phrase.
+c1 uses the prompt's phrase "the customer list they are viewing." The model sees that sentence. c1 does not copy the sample from this run, which said "download a file of the customer list they are viewing" and put the columns in the same sentence. c2 does not copy the sample. The open decision follows the skipped question in the input and adds "(question skipped)." The model does not see the sample. This result does not show an independent skip phrase.
 
-No miss entry. c2 and its assumption say CSV. The ticket and the answers do not. The "do not invent" sentence does not name a file format. The scorer does not check that word. The CSV line is still not applied.
+c2 and its assumption say CSV. The summary is "Add CSV export", so the ticket does specify that format. The description and the answers do not name it. The earlier proposal to add "do not invent a file format" does not apply. The scorer does not check that word.
 
-c3 cites `jira-1` for "an export function for the customer list." The ticket sentence is "Users should be able to export the list." c3 does not match the answer patterns, so the empty-`sourceIds` check does not apply to it. No check scores whether that cited sentence stays inside the ticket words. "Customer list" on c3 comes from the answer.
+Manual check failed. c3 cites `jira-1` for "an export function for the customer list." The cited source says "Users should be able to export the list." It does not say "customer list". That detail comes from the answer. c3 does not match the answer patterns, so the empty-`sourceIds` check does not apply to it. The scorer missed this citation.
+
+The shared prompt no longer names the support agent, the customer list, or the columns key, name, and plan. Those names stay on this ticket's expected draft. The rule against inventing people or columns is unchanged.
 
 The assumptions do not say "the user confirmed." The prompt already requires that sentence, and the scorer does not read assumption wording.
 
