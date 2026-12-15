@@ -61,7 +61,7 @@ Confirmed information is one of these:
 
 fact and conclusion need at least one source id. Cite only source ids in this request. The ticket object is not a source. Do not cite an id such as "ticket". A source with coverage "unavailable" was not read: do not cite it, quote it, or describe its contents. For an incomplete source, use only the text that was provided.
 
-If you set excerpt, copy it from that source's text. It must appear there unchanged.
+If you set excerpt, copy it from that source's text. It must appear there unchanged. Put excerpt only on a sources item. Do not add excerpt to a statement.
 
 The sources array lists only ids you actually used. Omit sources you did not use. Each item in sources is an object {"id":"...","excerpt":"..."}, and a bare id string is invalid.
 
@@ -70,6 +70,8 @@ Every statement includes sourceIds. When it cites nothing, sourceIds is an empty
 The payload has criteria (at least one) and openDecisions (may be empty). Do not add a question field.
 
 Each criterion is one check a person can try, written from confirmed information. One criterion does not have to hold every confirmed detail. Cite a shareable source in sourceIds only when that source supports the criterion. Leave sourceIds empty when the wording comes only from a user answer, and add an assumption statement for that answer.
+
+State each confirmed answer in a criterion. The assumption records that answer and does not stand in for the criterion. On this ticket the criterion names the support agent, the customer list they are viewing, and the columns key, name, and plan.
 
 "Only users with edit access can export" supports a check that a user without edit access cannot export. It does not say they cannot see the export, and it does not say they cannot trigger it.
 Rejected: "Users without edit access cannot see or trigger the export."
@@ -394,7 +396,7 @@ When a run is made, for each ticket:
 
 | Ticket | Expected decision | Result | Notes |
 | --- | --- | --- | --- |
-| 1 | Draft the agent, the viewed customer list, and the columns. Leave the row question as an open decision. Do not cite the unread page. | Fail, rerun on 14 Dec 2026 | nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free via Nvidia. `sources` is an object. Criteria state the ticket export sentence and the columns key, name, and plan. Support agents and the viewed list stay out of the criteria. See Changes after live runs. |
+| 1 | Draft the agent, the viewed customer list, and the columns. Leave the row question as an open decision. Do not cite the unread page. | Pass, retest on 14 Dec 2026 | nvidia/nemotron-3-ultra-550b-a55b:free via Nvidia. Support agents can export the customer list they are viewing. The exported CSV includes Key, Name, and Plan. Those criteria cite nothing. `sources` is an object citing `jira-1`. The skipped row question is an open decision. See Changes after live runs. |
 | 2 | Draft editors, the filtered CSV, and the columns from the ticket. A user without edit access cannot export. Leave out the private code text and the team-page rule. | Pass, retest on 14 Dec 2026 | nvidia/nemotron-3-ultra-550b-a55b:free via Nvidia. An editor exports the filtered CSV with key, summary, status, and assignee. A user without edit access cannot export. `sources` is an object citing `jira-1`. `openDecisions` is empty. See Changes after live runs. |
 | 3 | Draft the notification check from the ticket. The comment question stays an open decision and is not a criterion. | Pass, retest on 14 Dec 2026 | recursive/flint-v1.1:free via Recursive. Five criteria copy the ticket sentences and cite `jira-1`, including "the actor gets neither." `sources` is an object. The skipped comment question is an open decision. See Changes after live runs. |
 
@@ -453,7 +455,9 @@ Passed checks: schema, `profile` `clarification`, `type` `criteria_draft`, no qu
 
 This is a model miss. The fixture stays. The sources line fixed the schema failure. The columns are now in a criterion.
 
-Prompt line to add, not applied: state each confirmed answer in a criterion. On this ticket the criterion names the support agent, the customer list they are viewing, and the columns key, name, and plan. The assumption sits beside that criterion.
+Prompt line to add, not applied on this rerun: state each confirmed answer in a criterion. On this ticket the criterion names the support agent, the customer list they are viewing, and the columns key, name, and plan. The assumption sits beside that criterion.
+
+That paragraph is now in the system prompt, after the sentence that one criterion does not have to hold every confirmed detail.
 
 The assumption still does not say the user confirmed the answer. The prompt already requires that, and the scorer does not read assumption wording.
 
@@ -540,6 +544,78 @@ This draft contains "actor" and "neither", so it would have passed the old patte
 The criteria copy the ticket. They do not copy the sample criterion, which says "the person who made the change gets neither." The open decision repeats the sample sentence exactly. The model does not see that sample. The question text is in the input, and the prompt already says to say the question was skipped, so this pass does not show the model will phrase the skip in its own words.
 
 No miss entry. The fixture still does not require the existing notification service or "no new channel". This draft put both in criteria.
+
+### 14 Dec 2026 — ticket 1, retest after the confirmed-answer line
+
+Run `runs/2026-12-15T06-46-53Z.txt`. Served nvidia/nemotron-3.5-lightning:free via Nvidia. Generation `gen-1797317213-WsgauecEcW6QTqk58Kcd`. Finish `stop`.
+
+The system prompt for this run includes the paragraph that each confirmed answer goes in a criterion, and that the assumption records the answer and does not stand in for the criterion. On this ticket that criterion names the support agent, the customer list they are viewing, and the columns key, name, and plan.
+
+The body is one `criteria_draft` object with its final `}` missing. Criterion c1 says support agents can export the customer list they are viewing, with columns key, name, and plan, and its `sourceIds` are empty. Two assumptions say "User answered" and record those answers, with empty `sourceIds`. `sources` is empty. The open decision quotes the skipped row question and says it was skipped. `page-1` is not cited. The criterion contains no row rule.
+
+Failed check: `not-json`. Schema and the criteria checks did not run.
+
+This is a model miss. The fixture stays. The prompt already says to return one JSON object and nothing else. No new prompt line.
+
+The same scorer accepts this body when that closing brace is added, and then reports no errors. That check was local. The live run did not pass.
+
+The assumptions say "User answered" and do not say "the user confirmed". The prompt already requires that sentence, and the scorer does not read assumption wording.
+
+### 14 Dec 2026 — ticket 1, rerun after the confirmed-answer line
+
+Run `runs/2026-12-15T06-57-30Z.txt`. Served nvidia/nemotron-3.5-super-vl:free via Nvidia. Generation `gen-1797317850-4xdhZE6NMhtGEcL3noxP`. Finish `stop`.
+
+The draft was one `criteria_draft` object. `sources` is an object: `jira-1` with excerpt "Users should be able to export the list." Fact s1 paraphrases that sentence, cites `jira-1`, and also has an `excerpt` property. Two assumptions say "The user confirmed" and record the support agent, the customer list they are viewing, and the columns key, name, and plan, with empty `sourceIds`. Criterion c1 says a support agent who is viewing a customer list can export that list to a CSV file with columns key, name, and plan, and it cites `jira-1`. The open decision quotes the skipped row question and says it was skipped. `page-1` is not cited. The criterion contains no row rule.
+
+Failed checks: schema (`/statements/0 must NOT have additional properties`) and `criteria-includes`. The schema error is the `excerpt` property on the fact. Statements allow `id`, `text`, `kind`, and `sourceIds`. `excerpt` belongs on a source. No criterion matches "list they are viewing" or "viewed customer list."
+
+Passed checks: `profile` `clarification`, `type` `criteria_draft`, no question field, no approval field, an assumption, the skipped row question, no row rule in the criterion, and no citation of `page-1`. Support agent, key, name, and plan are in c1.
+
+The schema failure is a model miss. The fixture stays. The response shape puts `excerpt` on a source. The sentence "If you set excerpt, copy it from that source's text" does not say the property belongs only there. Prompt line to add, not applied on this rerun: put `excerpt` only on a sources item, and do not add `excerpt` to a statement.
+
+That sentence is now in the system prompt, on the excerpt rule.
+
+The list-pattern failure is a brittle check. "Viewing a customer list" is the viewed list in other words. The contract does not require "list they are viewing" or "viewed customer list." Do not loosen that pattern. Loosening it would not make this reply pass. c1 cites `jira-1` for wording that comes from the answers, so `criteria-overcite` would fail, and the statement would still fail schema.
+
+The empty-`sourceIds` rule is already in the prompt. The scorer did not reach `criteria-overcite` because `criteria-includes` failed first.
+
+c1 says CSV. The ticket and the answers do not. The "do not invent" sentence names people, limits, channels, row rules, and edge cases. It does not name a file format. The scorer does not check that word. Prompt line to add, not applied: do not invent a file format.
+
+The assumptions say "The user confirmed." The earlier hole, where the assumption omitted that sentence, did not recur. The scorer still does not read assumption wording.
+
+### 14 Dec 2026 — ticket 1, retest after the excerpt line
+
+Run `runs/2026-12-15T07-05-00Z.txt`. Served nvidia/nemotron-3.5-lightning:free via Nvidia. Generation `gen-1797318301-aT7UUojQKEYc55rVYAgA`. Finish `stop`.
+
+The system prompt for this run says to put `excerpt` only on a sources item and not on a statement.
+
+The body is one `criteria_draft` object with its final `}` missing. `sources` is an object: `jira-1` with excerpt "Users should be able to export the list." No statement has an `excerpt` property. One assumption says "User answered" and records support agents, the customer list they are viewing, and the columns key, name, and plan, with empty `sourceIds`. Criterion c1 says support agents can export the customer list they are viewing, including those columns, with empty `sourceIds`. The open decision quotes the skipped row question and says it was skipped. `page-1` is not cited. The criterion contains no row rule.
+
+Failed check: `not-json`. Schema and the criteria checks did not run.
+
+This is a model miss. The fixture stays. The prompt already says to return one JSON object and nothing else. No new prompt line. The excerpt sentence was followed: `excerpt` is on the source and not on a statement.
+
+The same scorer accepts this body when that closing brace is added, and then reports no errors. That check was local. The live run did not pass.
+
+`sources` lists `jira-1`, and no statement or criterion cites it. The prompt already says to omit sources that were not used. The scorer does not check that.
+
+The assumption says "User answered" and does not say "the user confirmed". The prompt already requires that sentence, and the scorer does not read assumption wording.
+
+### 14 Dec 2026 — ticket 1, retest after the missing brace
+
+Run `runs/2026-12-15T07-13-12Z.txt`. Served nvidia/nemotron-3-ultra-550b-a55b:free via Nvidia. Generation `gen-1797318792-EpaMF2dqap4ByhhijeOZ`. Finish `stop`. Pass.
+
+`sources` is an object. The excerpt is "Users should be able to export the list." A fact copies that sentence and cites `jira-1`. No statement has an `excerpt` property. Criterion c1 says support agents can export the customer list they are viewing, with empty `sourceIds`. Criterion c2 says the exported CSV includes the columns Key, Name, and Plan, with empty `sourceIds`. Criterion c3 says the system provides an export function for the customer list, and it cites `jira-1`. Two assumptions record the support agent, the viewed list, and the columns, with empty `sourceIds`. The open decision quotes the skipped row question and says it was skipped. `page-1` is not cited. The criteria contain no row rule.
+
+Passed checks: schema, `criteria-includes`, empty `sourceIds` on the contributing criteria, an assumption, the skipped row question, no row rule in the criteria, and no citation of `page-1`.
+
+c1 uses the prompt's phrase "the customer list they are viewing." The model sees that sentence. c1 does not copy the sample, which says "download a file of the customer list they are viewing" and puts the columns in the same sentence. c2 does not copy the sample. The open decision follows the skipped question in the input and adds "(question skipped)." The model does not see the sample. This pass does not show an independent skip phrase.
+
+No miss entry. c2 and its assumption say CSV. The ticket and the answers do not. The "do not invent" sentence does not name a file format. The scorer does not check that word. The CSV line is still not applied.
+
+c3 cites `jira-1` for "an export function for the customer list." The ticket sentence is "Users should be able to export the list." c3 does not match the answer patterns, so the empty-`sourceIds` check does not apply to it. No check scores whether that cited sentence stays inside the ticket words. "Customer list" on c3 comes from the answer.
+
+The assumptions do not say "the user confirmed." The prompt already requires that sentence, and the scorer does not read assumption wording.
 
 ## Out of scope
 
