@@ -14,7 +14,7 @@ v1 needs read access to the **current Jira issue** and **Forge-hosted storage** 
 | Scope | Read / write | Feature that needs it | v1? | Notes |
 | --- | --- | --- | --- | --- |
 | `storage:app` | App-scoped storage (read/write in app code) | Forge SQL, saved sessions, drafts, jobs, spending records | Yes | Required for the `sql` module and app persistence. Not per-user: the app must enforce row access in resolvers (see [schema](db/schema.md)). |
-| `read:jira-work` | Read | Load the open issue for Grill session / AI context | Yes | Added with BE-02 (#11 / #149). Use `asUser()` for Jira API calls so Jira enforces the viewer’s access. Filter before AI per `grill-lab/src/sources/jira-source.js`. |
+| `read:jira-work` | Read | Load the open issue for Grill session / AI context | Yes | Added with BE-02 (#11 / #149). Use `asUser()` for Jira API calls so Jira enforces the viewer’s access. `grill-lab/src/sources/jira-source.js` defines what may be sent to AI; those rules are **pending SEC-02 / #34 approval** before production AI use (see `PENDING #34 APPROVAL` in that file). |
 
 ### Scopes not requested (v1)
 
@@ -38,7 +38,7 @@ When v1 AI calls ship, add **only** the approved provider hostnames here. Do not
 | Module | Purpose | Security note |
 | --- | --- | --- |
 | `jira:issuePanel` | Panel UI on an issue | Renders custom UI; all sensitive reads go through resolvers. |
-| `sql` (`engine: mysql`) | Forge SQL per install | Schema/migrations in `grill-lab/src/db/` (code-owner path). Major upgrade consent when SQL is added or changed. |
+| `sql` (`engine: mysql`) | Forge SQL per install | Schema/migrations in `grill-lab/src/db/` (code-owner path). **Adding** the SQL module to the manifest triggers a major upgrade and admin consent. **Schema changes** after that ship in app code (often without manifest edits) and are applied on install, upgrade, and the hourly check (`grill-lab/src/db/handlers.js`). |
 | `consumer` / `trigger` / `scheduledTrigger` | Run schema migrations on install, upgrade, and hourly check | No user data in queue payload beyond migration orchestration. |
 
 ## Enforcement expectations
