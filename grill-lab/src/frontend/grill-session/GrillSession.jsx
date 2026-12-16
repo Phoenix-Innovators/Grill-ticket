@@ -144,6 +144,10 @@ export const GrillSession = ({ call, onDraftCriteria, showV2Controls = false }) 
           <Text>
             Find gaps, question assumptions and draft clear acceptance criteria. Nothing runs until you start.
           </Text>
+          <Text>
+            AI uses the ticket title, description, status and your answers and skips.
+            External AI testing uses made-up examples only. This preview sends nothing to AI.
+          </Text>
           {startButton('Start Grill session')}
         </Stack>
       );

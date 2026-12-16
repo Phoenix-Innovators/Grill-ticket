@@ -88,11 +88,11 @@ test('persistent failure is recorded and rethrown for platform retry', async () 
   let t = 0;
   await assert.rejects(
     runMigrations({ runner, store, ...fast, now: () => (t += 10) }),
-    /DDL failed/,
+    /^Error: Schema migration failed\.$/,
   );
   const status = store.data.get(STATUS_KEY);
   assert.equal(status.ok, false);
-  assert.match(status.error, /DDL failed/);
+  assert.equal(status.error, 'Schema migration failed.');
 });
 
 test('saves are blocked while migrations are pending, allowed once ready', async () => {

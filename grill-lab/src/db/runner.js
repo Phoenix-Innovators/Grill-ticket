@@ -39,7 +39,7 @@ export async function runMigrations({
 }) {
   const deadline = now() + retryWindowMs;
   let attempts = 0;
-  let lastError;
+  const failure = 'Schema migration failed.';
 
   while (now() < deadline) {
     attempts += 1;
@@ -51,20 +51,23 @@ export async function runMigrations({
         applied,
         finishedAt: new Date(now()).toISOString(),
       });
-      log.info?.('Schema migrations applied:', applied);
+      log.info?.('Schema migrations applied.');
       return applied;
-    } catch (err) {
-      lastError = err;
-      log.warn?.(`Schema migration attempt ${attempts} failed:`, err?.message);
+    } catch {
+      log.warn?.(`Schema migration attempt ${attempts} failed.`);
       await wait(backoffMs);
     }
   }
 
-  await store.set(STATUS_KEY, {
-    ok: false,
-    attempts,
-    error: String(lastError?.message ?? lastError),
-    finishedAt: new Date(now()).toISOString(),
-  });
-  throw lastError;
+  try {
+    await store.set(STATUS_KEY, {
+      ok: false,
+      attempts,
+      error: failure,
+      finishedAt: new Date(now()).toISOString(),
+    });
+  } catch {
+    // Storage failures must also reach Forge as a sanitized retry.
+  }
+  throw new Error(failure);
 }

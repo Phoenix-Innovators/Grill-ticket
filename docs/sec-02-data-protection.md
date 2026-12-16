@@ -1,6 +1,6 @@
 # SEC-02 — Data protection and secure integrations (v1)
 
-**Status:** Working draft for [#34](https://github.com/Phoenix-Innovators/Grill-ticket/issues/34). The [December 9 product proposal](https://github.com/Phoenix-Innovators/Grill-ticket/issues/34#issuecomment-7538414542) awaits Security and AI Lead confirmation. This document does not authorize real Jira data transmission.
+**Status:** Implementation boundary for [#34](https://github.com/Phoenix-Innovators/Grill-ticket/issues/34). The [December 9 product proposal](https://github.com/Phoenix-Innovators/Grill-ticket/issues/34#issuecomment-7538414542) awaits Security and AI Lead confirmation. This document does not authorize real Jira data transmission.
 
 ## Data-sharing boundary
 
@@ -14,23 +14,34 @@
 
 Real team tickets remain disabled for free external AI models. Do not infer that free-text content is synthetic from a client flag, issue title, or project name. Use controlled server-side synthetic fixtures for external-provider testing until a reviewed policy and trusted provenance gate are available. Forge AI with real tickets remains conditional on the product proposal being confirmed and permission checks working.
 
-## Initial review of main
+## Credentials
 
-- `grill-lab/src/resolvers/source-access.mjs` reads Jira as the current user and normalizes verified issue content; it returns a separate `issueStatus` field for the Jira workflow status.
-- `grill-lab/src/sources/jira-source.js` marks its AI-filtering rules as pending #34 approval. It currently sends the verification status rather than the workflow status, includes a truncation indicator, and passes `userAnswers` through without projecting their fields. For unavailable sources it still passes answers through. Review and test these boundaries before live AI integration.
-- `grill-lab/manifest.yml` currently declares storage and Jira read scopes but no external fetch domain. Keep provider configuration coordinated with AI-12 (#128) and the existing [Forge permissions review](forge-permissions.md).
-- SEC-04 (#64) owns ticket-based edit/ownership enforcement; BE-02 (#11) owns source mapping; AI-12 (#128) owns provider calls and response validation. Avoid duplicating those features; integrate the approved SEC-02 contract with their owners' changes.
+Jira reads use Forge `asUser()` on every request. Do not provision a Jira API token.
+For approved synthetic OpenRouter tests, run `forge variables set --encrypt -e michael`
+from grill-lab and enter OPENROUTER_API_KEY and its value at the prompts.
+Keep the value out of shell history, manifest substitutions, frontend code, test
+fixtures and GitHub comments. [Forge variables](https://developer.atlassian.com/platform/forge/cli-reference/variables-set/)
+are environment-specific and require redeployment to that environment after changes.
+Restrict contributor access. Revoke exposed credentials at the provider, replace
+the encrypted value and redeploy before resuming testing. Encryption at rest
+still leaves plaintext accessible to backend code at runtime.
 
-## Implementation and validation plan
+## Backend contract
 
-1. Document credential storage and safe defaults: backend-only encrypted Forge configuration where applicable, no secrets in source control, client bundles, diagnostic output, or logs.
-2. Project only explicitly permitted fields into a fresh validated outbound object. Enforce description length, reject unavailable sources, and obtain answers from an authorized server-side session. Treat all free-text inputs as untrusted data, not model instructions.
-3. Gate external free-provider calls to controlled synthetic test inputs; fail closed for missing or untrusted provenance. Keep real-ticket functionality disabled until the team confirms the policy.
-4. Use fixed, non-sensitive error codes/messages at integration boundaries. Do not echo exception bodies, headers, payloads, or provider responses. Keep results private/read-only in v1; no automatic shared criteria publication.
-5. Test successful allowed payloads, excluded fields, non-verified sources, malformed values, overlong descriptions, cross-session answers, untrusted fixture provenance, prompt-like source text, and provider errors containing synthetic secret markers. Verify failures do not disclose content or credentials, then run the existing regression suite and CodeRabbit review.
+- #11 supplies the normalized result of a fresh Jira read in the current Forge context. Only verified jira_issue records qualify. The status sent to AI comes from issueStatus.
+- The internal filterForAI(record, access, session) projection checks a trusted #64 decision containing accountId, siteId, sourceId (normalized Jira record ID), canEdit and, for existing sessions, sessionId. Derive these from backend checks. Never pass client claims. Load the session and question rows together under that owner, installation and ticket. The adapter must bind sessionId and ownerAccountId on each question from that scoped join. Missing or conflicting bindings fail closed.
+- Answers carry question text, state and answer. Skips omit answer. Unanswered rows contribute nothing. This proposed shape requires AI Lead confirmation. Keep citation IDs local. Field filtering cannot identify secrets or personal information inside arbitrary prose. Never send the projection of a real record to a provider under this policy.
+- The only provider-facing helper is src/ai/synthetic-ai.js. checkSyntheticAI accepts only a trusted backend adapter from #128. It constructs fixed data internally, separates system instructions from JSON and passes authorization separately. The adapter must use a reviewed fixed destination, reject redirects, validate the reply against the [AI contracts](ai-response-contracts.md) and return true only on success. The helper discards responses and exceptions. No network adapter, public resolver, new permissions or egress are enabled here. See [Forge permissions](forge-permissions.md).
+- Keep diagnostics to fixed messages and counts. Never log headers, prompts, provider bodies or raw exceptions. Migration retries also store and throw a fixed failure. Results remain read-only suggestions with no shared publication.
 
-## Open coordination
+## Verification
 
-- Security and AI Lead: confirm or revise the December 9 v1 proposal, including how owned answers/skips are represented and how controlled synthetic fixtures are identified.
-- Coordinate with #64 and #128 before integrating access/session enforcement or the actual external provider call.
-- No real ticket data or credentials were transmitted in the initial review. Implementation, testing, and review evidence are pending.
+December 15, 2026, Node 24.20.0 in grill-lab. All 100 tests passed with npm test.
+Coverage includes field exclusion, 11,999/12,000/12,001 character descriptions,
+access failures, mixed sessions, malformed answers, literal prompt-like text,
+fixture substitution, missing credentials and sensitive adapter errors.
+npm run lint, forge lint -e michael and git diff --check passed.
+npm audit reported 11 moderate, 8 high and zero critical findings in the
+unchanged dependency tree. No deployment, live AI call or shared environment change.
+Security and AI Lead confirmation and #64 integration remain prerequisites for
+any real-ticket rollout. Free external models remain synthetic-only.
