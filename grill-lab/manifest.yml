@@ -25,6 +25,12 @@ modules:
     - key: schema-migration-hourly-check
       function: migration-hourly-check
       interval: hour
+  webtrigger:
+    - key: try-real-call-webtrigger
+      function: try-real-call
+      urlFormat: v2
+      response:
+        type: dynamic
   function:
     - key: resolver
       handler: index.handler
@@ -35,6 +41,8 @@ modules:
       handler: db/handlers.enqueueMigration
     - key: migration-hourly-check
       handler: db/handlers.scheduledMigrationCheck
+    - key: try-real-call
+      handler: index.tryRealCall
 resources:
   - key: main
     path: src/frontend/index.jsx
