@@ -42,6 +42,10 @@ permissions:
   scopes:
     - storage:app
     - read:jira-work
+  external:
+    fetch:
+      backend:
+        - 'openrouter.ai'
 environment:
   variables:
     - key: PANEL_TITLE
