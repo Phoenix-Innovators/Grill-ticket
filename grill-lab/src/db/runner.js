@@ -1,7 +1,7 @@
 // DB-02: applies pending migrations with retries and records the outcome.
 // Dependencies are passed in so the logic can be tested without Forge.
 
-import { MIGRATIONS } from './migrations.js';
+import { MIGRATIONS, EXPECTED_MIGRATION_NAMES } from './migrations.js';
 // Note: runMigrations takes an already-built runner (see buildRunner).
 
 export const STATUS_KEY = 'schema-migration:last-run';
@@ -45,13 +45,15 @@ export async function runMigrations({
     attempts += 1;
     try {
       const applied = await runner.run();
+      // Only names defined in this deployment are safe for logs and stored status.
+      const names = applied.map(name => EXPECTED_MIGRATION_NAMES.includes(name) ? name : '[unrecognized]');
       await store.set(STATUS_KEY, {
         ok: true,
         attempts,
-        applied,
+        applied: names,
         finishedAt: new Date(now()).toISOString(),
       });
-      log.info?.('Schema migrations applied.');
+      log.info?.('Schema migrations applied:', names.length ? names.join(', ') : 'none');
       return applied;
     } catch {
       log.warn?.(`Schema migration attempt ${attempts} failed.`);

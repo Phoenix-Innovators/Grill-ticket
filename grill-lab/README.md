@@ -110,7 +110,7 @@ Adding a permission or a module, such as the database, makes Forge treat the dep
 forge deploy -e yourname --approve MAJOR_VERSION_RULE
 forge install -e yourname --product jira --site one-atlas-ufiq.atlassian.net --upgrade
 ```
-Say yes to the permission prompt. The upgrade also starts the database setup. About 1-2 minutes later, `forge logs -e yourname` should show `Schema migrations applied:`. An hourly check runs the setup again and should apply nothing new.
+Say yes to the permission prompt. The upgrade also starts the database setup. About 1-2 minutes later, `forge logs -e yourname` should show `Schema migrations applied:`. Compare the listed names with the migration definitions in `src/db/migrations.js`. The hourly check should show `Schema migrations applied: none` when the schema is current. An unrecognized entry means the runner reported a name outside this deployment’s list. Check the deployed version before relying on that run.
 
 ## Verify the panel
 Open a Jira issue (for example PI-26) and add **your** Grill Lab panel, not the shared one. You should see:

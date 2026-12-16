@@ -109,3 +109,20 @@ test('saves are blocked while migrations are pending, allowed once ready', async
   assert.equal(after.ready, true);
   assert.deepEqual(after.pending, []);
 });
+
+test('operator logs distinguish migrations from no-ops without exposing diagnostics', async () => {
+  const lines = [];
+  const capture = (...args) => lines.push(args.join(' '));
+  const log = { info: capture, warn: capture };
+  const runner = buildRunner(fakeRunner(newDb(), { failTimes: 1 }));
+  const deps = { ...fast, log, runner, store: fakeStore() };
+  await runMigrations(deps);
+  await runMigrations(deps);
+  await runMigrations({ ...deps, runner: { run: async () => ['PRIVATE'] } });
+  assert.deepEqual(lines, [
+    'Schema migration attempt 1 failed.',
+    'Schema migrations applied: ' + names(MIGRATIONS).join(', '),
+    'Schema migrations applied: none',
+    'Schema migrations applied: [unrecognized]',
+  ]);
+});

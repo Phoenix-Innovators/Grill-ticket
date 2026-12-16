@@ -32,11 +32,11 @@ still leaves plaintext accessible to backend code at runtime.
 - The internal filterForAI(record, access, session) projection checks a trusted #64 decision containing accountId, siteId, sourceId (normalized Jira record ID), canEdit and, for existing sessions, sessionId. Derive these from backend checks. Never pass client claims. Load the session and question rows together under that owner, installation and ticket. The adapter must bind sessionId and ownerAccountId on each question from that scoped join. Missing or conflicting bindings fail closed.
 - Answers carry question text, state and answer. Skips omit answer. Unanswered rows contribute nothing. This proposed shape requires AI Lead confirmation. Keep citation IDs local. Field filtering cannot identify secrets or personal information inside arbitrary prose. Never send the projection of a real record to a provider under this policy.
 - The only provider-facing helper is src/ai/synthetic-ai.js. checkSyntheticAI accepts only a trusted backend adapter from #128. It constructs fixed data internally, separates system instructions from JSON and passes authorization separately. The adapter must use a reviewed fixed destination, reject redirects, validate the reply against the [AI contracts](ai-response-contracts.md) and return true only on success. The helper discards responses and exceptions. No network adapter, public resolver, new permissions or egress are enabled here. See [Forge permissions](forge-permissions.md).
-- Keep diagnostics to fixed messages and counts. Never log headers, prompts, provider bodies or raw exceptions. Migration retries also store and throw a fixed failure. Results remain read-only suggestions with no shared publication.
+- Keep diagnostics to fixed messages, counts and locally defined migration names. Never log headers, prompts, provider bodies or raw exceptions. Migration retries also store and throw a fixed failure. Results remain read-only suggestions with no shared publication.
 
 ## Verification
 
-December 15, 2026, Node 24.20.0 in grill-lab. All 101 tests passed with npm test.
+December 15, 2026, Node 24.20.0 in grill-lab. All 102 tests passed with npm test.
 Coverage includes field exclusion, 11,999/12,000/12,001 character descriptions,
 access failures, mixed sessions, malformed answers, literal prompt-like text,
 fixture substitution, missing credentials and sensitive adapter errors and UI error redaction.
