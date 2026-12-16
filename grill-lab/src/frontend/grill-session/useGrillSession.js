@@ -1,12 +1,7 @@
+import { toScreenError } from '../screenError.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-// Turns any failure into the { code, message, retryable } shape the screen shows.
-const toScreenError = (error) =>
-  error && error.code
-    ? error
-    : { code: 'UNKNOWN', message: "We couldn't reach Grill Lab.", retryable: true };
 
 /**
  * All the behavior of a Grill session, with no visuals.

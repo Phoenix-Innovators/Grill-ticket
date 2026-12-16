@@ -36,10 +36,10 @@ still leaves plaintext accessible to backend code at runtime.
 
 ## Verification
 
-December 15, 2026, Node 24.20.0 in grill-lab. All 100 tests passed with npm test.
+December 15, 2026, Node 24.20.0 in grill-lab. All 101 tests passed with npm test.
 Coverage includes field exclusion, 11,999/12,000/12,001 character descriptions,
 access failures, mixed sessions, malformed answers, literal prompt-like text,
-fixture substitution, missing credentials and sensitive adapter errors.
+fixture substitution, missing credentials and sensitive adapter errors and UI error redaction.
 npm run lint, forge lint -e michael and git diff --check passed.
 npm audit reported 11 moderate, 8 high and zero critical findings in the
 unchanged dependency tree. No deployment, live AI call or shared environment change.
