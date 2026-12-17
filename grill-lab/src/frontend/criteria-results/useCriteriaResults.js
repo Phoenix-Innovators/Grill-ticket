@@ -1,12 +1,7 @@
+import { toScreenError } from '../screenError.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-// Turns any failure into the { code, message, retryable } shape the screen shows.
-const toScreenError = (error) =>
-    error && error.code
-        ? error
-        : { code: 'UNKNOWN', message: "We couldn't reach Grill Lab.", retryable: true };
 
 /**
  * v1 results: the AI's suggested acceptance criteria and open questions, read-only.
@@ -62,7 +57,7 @@ export const useCriteriaResults = (call, { pollMs = 1000, maxPolls = 90 } = {}) 
             await work();
         } catch (caught) {
             // A failure while writing results is a 'write' failure, even when it happened while opening.
-      setError({ ...toScreenError(caught), action: (caught && caught.action) || action });
+      setError({ ...toScreenError(caught), action: caught?.action === 'write' ? 'write' : action });
         } finally {
             locked.current = false;
             setBusy(null);
