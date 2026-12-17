@@ -20,9 +20,11 @@ export async function tryRealCall() {
     const started = Date.now();
     const result = await callModel({ instructions, request, apiKey: process.env.OPENROUTER_API_KEY, fetchFn: fetch });
     const seconds = (Date.now() - started) / 1000;
-    return {
-        statusCode: 200,
-        headers: { 'Content-Type': ['application/json'] },
-        body: JSON.stringify({ seconds, result }),
-    };
+    // Temporary commenting out of this section: web trigger needs site admin, so testing logs the result from a comment trigger instead.
+    // return {
+    //     statusCode: 200,
+    //     headers: { 'Content-Type': ['application/json'] },
+    //     body: JSON.stringify({ seconds, result }),
+    // };
+    console.log('tryRealCall', { ok: result.ok, code: result.code, seconds });
 }

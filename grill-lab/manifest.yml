@@ -21,16 +21,21 @@ modules:
       events:
         - avi:forge:installed:app
         - avi:forge:upgraded:app
+    - key: try-real-call-on-comment
+      function: try-real-call
+      events:
+        - avi:jira:commented:issue
   scheduledTrigger:
     - key: schema-migration-hourly-check
       function: migration-hourly-check
       interval: hour
-  webtrigger:
-    - key: try-real-call-webtrigger
-      function: try-real-call
-      urlFormat: v2
-      response:
-        type: dynamic
+  # Temporary commenting out: web trigger needs site admin; testing uses the comment trigger instead. Remove before merge.
+  # webtrigger:
+  #   - key: try-real-call-webtrigger
+  #     function: try-real-call
+  #     urlFormat: v2
+  #     response:
+  #       type: dynamic
   function:
     - key: resolver
       handler: index.handler
