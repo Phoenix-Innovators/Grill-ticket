@@ -26,7 +26,13 @@ const createCall = ({ accountId, extension }) => {
   const key = `grill-lab-mock:${accountId}:${extension.issue.id}`;
   const grill = createMockGrillBackend({ storage: createBrowserStorage(key) });
   const criteria = createMockCriteriaBackend({ base: grill, storage: createBrowserStorage(`${key}:criteria`) });
-  return createMockGuidanceBackend({ base: criteria, storage: createBrowserStorage(`${key}:guidance`) });
+  const mockCall = createMockGuidanceBackend({ base: criteria, storage: createBrowserStorage(`${key}:guidance`) });
+  return (operation, payload) => {
+    if (operation === 'panel.open' || operation.startsWith('session.')) {
+      return invoke(operation, payload);
+    }
+    return mockCall(operation, payload);
+  };
 };
 
 const getContext = () => view.getContext();
