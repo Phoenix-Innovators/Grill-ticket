@@ -21,12 +21,13 @@ forge lint -e yourname
 Log in with your own Atlassian API token. Never commit it. Always pass **`-e yourname`** for `forge lint`, `forge deploy`, `forge tunnel`, and `forge logs` so Forge does not prompt for a default environment.
 
 ### Local checks (no Jira required)
-These match what GitHub Actions runs on pull requests (there is no separate `build` or `type-check` script in this package):
+Run these before you open a pull request (there is no separate `build` or `type-check` script in this package):
 ```
 npm run lint
 npm test
 forge lint -e yourname
 ```
+The required GitHub **`check`** job runs `npm ci`, lint, tests, and critical `npm audit` (see [ci.yml](../.github/workflows/ci.yml)).
 `npm ci` may print peer-dependency and `npm audit` warnings from Forge UI Kit dependencies. CI fails only on **critical** audit findings. Dependency updates are tracked in [SEC-05 #84](https://github.com/Phoenix-Innovators/Grill-ticket/issues/84).
 
 ## Use your own environment
@@ -131,7 +132,7 @@ forge install -e yourname --product jira --site one-atlas-ufiq.atlassian.net --u
 ```
 Say yes to the permission prompt. The upgrade also starts the database setup. About 1-2 minutes later, `forge logs -e yourname` should show `Schema migrations applied:`. Compare the listed names with the migration definitions in `src/db/migrations.js`. The hourly check should show `Schema migrations applied: none` when the schema is current. An unrecognized entry means the runner reported a name outside this deployment’s list. Check the deployed version before relying on that run.
 
-While tunneling, your terminal also shows resolver traffic. If it doesn't, you're probably looking at a different environment.
+While tunneling, the Forge CLI logs traffic when the panel **invokes a resolver**. The default Grill session uses a **mock** backend, so Start / answer / Finish does not call resolvers and will not produce resolver logs. Resolver traffic appears when something calls `invoke` (for example BE-08 `sources.check` diagnostics, or the live backend after [#118](https://github.com/Phoenix-Innovators/Grill-ticket/issues/118)).
 
 ## Test a pull request
 Check out the PR branch (`git fetch` and `git checkout <branch>`, or `gh pr checkout <number>` if you use GitHub CLI). From `grill-lab/`:
@@ -143,7 +144,7 @@ forge lint -e yourname
 ```
 Deploy and tunnel with your personal `-e yourname` and `PANEL_TITLE` as above. Check the panel on a Jira issue, then press `Ctrl + C`.
 
-Required GitHub checks on the PR include **`check`** (lint, tests, critical audit) and **`dependency-review`**.
+Required GitHub checks on the PR include **`check`** (install, lint, test, critical audit) and **`dependency-review`**.
 
 ## v1 release flow (December 2026)
 1. Feature branch → open a PR targeting **`main`**.
