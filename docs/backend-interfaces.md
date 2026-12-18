@@ -35,10 +35,10 @@ flowchart LR
 
 1. The backend takes the user and site from Forge's `context`, never from the screen. Confirm how the ticket ID arrives in `context.extension`.
 2. Access is checked on every call, including reads of saved work. If it cannot be confirmed, return nothing private.
-3. Drafts, sessions and guidance are private to their owner. Approved criteria are visible to anyone who can view the ticket.
+3. Drafts, sessions and guidance are private to their owner. Approved criteria are visible to anyone who can view the ticket. In v1 there is no approval, so a finished session and its results stay private to the person who ran it (#64).
 4. Input is validated: type, required fields, size and unknown fields.
 5. Changes carry a `version`. A stale version returns `CONFLICT` and keeps the user's text on screen.
-6. `requestId` is issued by the server (in `panel.open` and each change response). Repeating it returns the first result.
+6. ~~`requestId` is issued by the server (in `panel.open` and each change response). Repeating it returns the first result.~~ *(v2, moved Dec 18, 2026)* In v1, the `version` check in rule 5 stops stale and repeated session changes, and the job rules under [Background jobs](#background-jobs) stop duplicate AI work. Screens may still send `requestId`; v1 doesn't store or check it.
 7. No operation lets the AI approve or change a Jira ticket.
 8. Save the user's input first, then start the AI job. If the save fails, return `SAVE_FAILED` and do not start the job.
 
@@ -67,7 +67,7 @@ Failure:
 | `AI_LIMIT_REACHED` | Usage or spending limit | Later |
 | `AI_FAILED` | AI failed or its output was rejected | If offered |
 | `AI_UNCONFIRMED` | Timed out; outcome unknown | No automatic retry |
-| `SAVE_FAILED` | Nothing new was saved | Yes, same `requestId` |
+| `SAVE_FAILED` | Nothing new was saved | Yes |
 
 Messages never include secrets, private text or restricted titles.
 
@@ -79,6 +79,15 @@ States: `queued`, `running`, `succeeded`, `failed`, `unconfirmed`.
 2. The worker checks the job, access, limits and deletion marker before calling the AI.
 3. It validates the output against [ai-response.schema.json](ai-response.schema.json) and the extra checks, then saves it.
 4. The screen calls `job.status` until the job finishes. The app keeps its own job record.
+5. A finished job never changes a session's status. A paused session stays paused until `session.start`, and only `session.finish` makes a session `complete`. If the AI answers `offer_draft`, the job succeeds, no question is added, and the session stays active until the user clicks Finish.
+6. **No duplicate AI work (v1).** A Grill session job is called a turn.
+   - `session.answer` and `session.skip` change the session, so each starts a new turn for the new `version`. The AI always sees every saved answer, including the answer to a revisited question. Repeating the same request carries an old `version` and gets `CONFLICT` before any job starts.
+   - `session.start` changes nothing the AI needs, so it reuses a turn when it can. It returns the first of these: a turn that is queued or running; the latest turn that succeeded, if the session has a current question; the latest turn for the current `version`, unless that turn failed. Only if none applies does it start a new turn.
+   - A turn's result is applied only if the session isn't `complete` and no newer turn has started for it. Otherwise it is dropped: Finish has closed the session, or the newer turn covers it.
+   - `criteria.draft` returns the session's latest draft job, unless that job failed. In v1 results are written only after Finish, and a complete session can't change, so one draft per session is enough. *(v2: drafts before Finish add the session version to the key.)*
+   - A job that `failed` can be retried. The retry is a new job with the next attempt number. A job that ended `unconfirmed` is returned as it is, with no retry. Finished jobs are never changed.
+   - The unique `jobs.idempotency_key` enforces this: `turn:{sessionId}:{version}:{attempt}` and `draft:{sessionId}:{attempt}`. If two requests race, the second insert fails on the key and returns the job that won.
+   - `jobs.request_id` is required by the schema. In v1 the backend fills it with an ID it creates for the call; there is no receipt behind it.
 
 ## Operations
 
@@ -101,13 +110,14 @@ Every operation uses the ticket and user from `context`. All can return `ACCESS_
 | `session.skip` | owner of the work | sessionId, questionId, version, requestId | Question stays unresolved | jobId for next question | CONFLICT |
 | `session.revisit` | owner of the work | sessionId, questionId, version | Question belongs to session | question and previous answer | NOT_FOUND, CONFLICT |
 | `session.followUp` | owner of the work | sessionId, questionId, text, requestId | Does not count as an answer | jobId | AI_LIMIT_REACHED |
-| `session.pause` | owner of the work | sessionId, version | Also used to end a session; work is kept | status | CONFLICT |
+| `session.pause` | owner of the work | sessionId, version | Work is kept. `session.start` resumes it | status, version | CONFLICT |
+| `session.finish` | owner of the work | sessionId, version | Version current. Open questions become skipped, and nothing can change afterwards. Finishing twice changes nothing. The screen then calls `criteria.draft` for the results | status (`complete`), version | CONFLICT |
 
 ### Criteria
 
 | Operation | Who | Input | Checks | Returns | Main errors |
 | --- | --- | --- | --- | --- | --- |
-| `criteria.draft` | edit, own session | sessionId, requestId | Allowed at any point. Private sources and restricted comments are kept out of shared draft text | jobId | AI_LIMIT_REACHED |
+| `criteria.draft` | edit, own session | sessionId, requestId | In v1, only for a `complete` session; drafting before Finish is v2. Returns the session's latest draft job, and starts a new one only if there is none or the latest failed (Background jobs, rule 6). Private sources and restricted comments are kept out of shared draft text | jobId | AI_LIMIT_REACHED |
 | `criteria.getDraft` | owner of the work | none | Access rechecked | private draft | NOT_FOUND |
 | `criteria.saveDraft` | owner of the work | criteria, openDecisions, version | Text not empty, version current | new draft version | CONFLICT, INVALID_INPUT |
 | `criteria.approve` | edit | draftVersion, baseApprovedVersion, requestId | Edit access rechecked on the server, no newer approval, exact text and open decisions stored, guidance marked outdated | approved version | NOT_ALLOWED, CONFLICT, SAVE_FAILED |
@@ -178,6 +188,12 @@ For building screens without a backend. All data is made up.
 
 ```json
 {"ok": true, "data": {"status": "paused", "version": 7}, "nextRequestId": "req-2"}
+```
+
+`session.finish`
+
+```json
+{"ok": true, "data": {"status": "complete", "version": 8}}
 ```
 
 `criteria.draft`
@@ -278,13 +294,13 @@ Storage is not chosen here (#1, gap G05). Whatever is chosen must hold these.
 
 | Record | Holds | Visible to | Needs |
 | --- | --- | --- | --- |
-| Grill session | Status, questions, answers, skips, clarity | Owner | Resume, version check |
+| Grill session | Status (`active`, `paused`, `complete`), questions, answers, skips, clarity | Owner | Resume, version check |
 | Criteria draft | Criteria, open decisions | Owner | Version check |
 | Approved criteria | Exact text, open decisions, number, who, when | Ticket viewers | Never overwritten, history, one winner on competing saves |
 | Guidance | Response, source versions, criteria version | Owner | Freshness check |
 | Source record | ID, type, version, status | Owner | Recheck access before showing titles |
 | Job | State, type, error | Owner | Duplicate protection |
-| Request ID | Result of the first attempt | Backend only | Safe repeats |
+| ~~Request ID~~ *(v2)* | Result of the first attempt | Backend only | Safe repeats |
 | AI spending | Reserved and actual cost, period | Backend only | Atomic reservation, survives deletion |
 | Deletion marker | What was deleted | Backend only | Stops late jobs restoring it |
 
