@@ -38,7 +38,7 @@ flowchart LR
 3. Drafts, sessions and guidance are private to their owner. Approved criteria are visible to anyone who can view the ticket. In v1 there is no approval, so a finished session and its results stay private to the person who ran it (#64).
 4. Input is validated: type, required fields, size and unknown fields.
 5. Changes carry a `version`. A stale version returns `CONFLICT` and keeps the user's text on screen.
-6. ~~`requestId` is issued by the server (in `panel.open` and each change response). Repeating it returns the first result.~~ *(v2, moved Dec 18, 2026)* In v1, the `version` check in rule 5 stops stale and repeated session changes. `criteria.draft` has no `version`, so if a draft job for the same session is already queued or running, it returns that job instead of starting another. Screens may still send `requestId`; v1 doesn't need to store or check it.
+6. ~~`requestId` is issued by the server (in `panel.open` and each change response). Repeating it returns the first result.~~ *(v2, moved Dec 18, 2026)* In v1, the `version` check in rule 5 stops stale and repeated session changes, and the job rules under [Background jobs](#background-jobs) stop duplicate AI work. Screens may still send `requestId`; v1 doesn't store or check it.
 7. No operation lets the AI approve or change a Jira ticket.
 8. Save the user's input first, then start the AI job. If the save fails, return `SAVE_FAILED` and do not start the job.
 
@@ -79,7 +79,13 @@ States: `queued`, `running`, `succeeded`, `failed`, `unconfirmed`.
 2. The worker checks the job, access, limits and deletion marker before calling the AI.
 3. It validates the output against [ai-response.schema.json](ai-response.schema.json) and the extra checks, then saves it.
 4. The screen calls `job.status` until the job finishes. The app keeps its own job record.
-5. A finished job never changes a session's status. A paused session stays paused until `session.start`, and a complete session stays complete.
+5. A finished job never changes a session's status. A paused session stays paused until `session.start`, and only `session.finish` makes a session `complete`. If the AI answers `offer_draft`, the job succeeds, no question is added, and the session stays active until the user clicks Finish.
+6. **No duplicate jobs (v1).** Each piece of AI work has one job at a time:
+   - `session.start`, `session.answer` and `session.skip`: if the session has a current question, return the job that asked it. Otherwise return the latest job for the next question.
+   - `criteria.draft`: return the latest draft job for the session. In v1 results are written only after Finish, and a complete session can't change, so one draft per session is enough. *(v2: drafts before Finish add the session version to the key.)*
+   - A new job starts only when there is no such job, or the latest one `failed`. A job that ended `unconfirmed` is returned as it is, with no retry. Finished jobs are never changed; a retry is a new job.
+   - The unique `jobs.idempotency_key` enforces this: `question:{sessionId}:{questionNumber}:{attempt}` and `draft:{sessionId}:{attempt}`. If two requests race, the second insert fails on the key and returns the job that won.
+   - `jobs.request_id` is required by the schema. In v1 the backend fills it with an ID it creates for the call; there is no receipt behind it.
 
 ## Operations
 
@@ -109,7 +115,7 @@ Every operation uses the ticket and user from `context`. All can return `ACCESS_
 
 | Operation | Who | Input | Checks | Returns | Main errors |
 | --- | --- | --- | --- | --- | --- |
-| `criteria.draft` | edit, own session | sessionId, requestId | Returns the existing job if one for this session is queued or running. Allowed at any point. Private sources and restricted comments are kept out of shared draft text | jobId | AI_LIMIT_REACHED |
+| `criteria.draft` | edit, own session | sessionId, requestId | In v1, only for a `complete` session; drafting before Finish is v2. Never starts a second job for the session (Background jobs, rule 6). Private sources and restricted comments are kept out of shared draft text | jobId | AI_LIMIT_REACHED |
 | `criteria.getDraft` | owner of the work | none | Access rechecked | private draft | NOT_FOUND |
 | `criteria.saveDraft` | owner of the work | criteria, openDecisions, version | Text not empty, version current | new draft version | CONFLICT, INVALID_INPUT |
 | `criteria.approve` | edit | draftVersion, baseApprovedVersion, requestId | Edit access rechecked on the server, no newer approval, exact text and open decisions stored, guidance marked outdated | approved version | NOT_ALLOWED, CONFLICT, SAVE_FAILED |

@@ -64,7 +64,7 @@ Stores one Grill session per owner/ticket context (resumable). Backend requires 
 | site_id | string | yes | context | index | Install/site scope. |
 | ticket_key | string | yes | context | index | Jira ticket key. |
 | owner_account_id | string | yes | context | index | Owner-only access key. |
-| status | enum string | yes | `active` | | `active`, `paused`, `ended`. |
+| status | enum string | yes | `active` | | `active`, `paused`, `complete`. Only `session.finish` sets `complete` (see [backend-interfaces.md](../backend-interfaces.md)). |
 | current_question_id | uuid | no | null | logical FK | Points to `grill_session_questions.question_id`. |
 | clarity_json | json | yes | `{}` | | Areas/states from AI contract; no secrets. |
 | version | int | yes | 1 | optimistic lock | Increment on any mutable change. |
@@ -224,8 +224,8 @@ Async job state for AI operations.
 | owner_account_id | string | yes | context | index | |
 | type | enum string | yes | - | | `session_start`, `next_question`, `draft`, `guidance`, `other`. |
 | state | enum string | yes | `queued` | index | `queued`, `running`, `succeeded`, `failed`, `unconfirmed`. |
-| request_id | uuid | yes | - | logical FK/index | Originating request receipt. |
-| idempotency_key | string | yes | - | unique | Prevent duplicate execution/enqueue side effects. |
+| request_id | uuid | yes | - | logical FK/index | Originating request receipt. In v1 (no receipts) the backend creates this ID for the call. |
+| idempotency_key | string | yes | - | unique | Prevent duplicate execution/enqueue side effects. Built from the work, not the request: `question:{sessionId}:{questionNumber}:{attempt}`, `draft:{sessionId}:{attempt}` ([backend-interfaces.md](../backend-interfaces.md), Background jobs rule 6). |
 | input_ref_json | json | yes | `{}` | | References/validated input metadata; no secrets. |
 | result_ref_json | json | no | null | | Result pointer (guidance_id/draft_id/question payload ref). |
 | error_code | string | no | null | | Safe code (`AI_FAILED`, etc.). |
