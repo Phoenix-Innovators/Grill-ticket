@@ -80,11 +80,13 @@ States: `queued`, `running`, `succeeded`, `failed`, `unconfirmed`.
 3. It validates the output against [ai-response.schema.json](ai-response.schema.json) and the extra checks, then saves it.
 4. The screen calls `job.status` until the job finishes. The app keeps its own job record.
 5. A finished job never changes a session's status. A paused session stays paused until `session.start`, and only `session.finish` makes a session `complete`. If the AI answers `offer_draft`, the job succeeds, no question is added, and the session stays active until the user clicks Finish.
-6. **No duplicate jobs (v1).** Each piece of AI work has one job at a time:
-   - `session.start`, `session.answer` and `session.skip`: if the session has a current question, return the job that asked it. Otherwise return the latest job for the next question.
-   - `criteria.draft`: return the latest draft job for the session. In v1 results are written only after Finish, and a complete session can't change, so one draft per session is enough. *(v2: drafts before Finish add the session version to the key.)*
-   - A new job starts only when there is no such job, or the latest one `failed`. A job that ended `unconfirmed` is returned as it is, with no retry. Finished jobs are never changed; a retry is a new job.
-   - The unique `jobs.idempotency_key` enforces this: `question:{sessionId}:{questionNumber}:{attempt}` and `draft:{sessionId}:{attempt}`. If two requests race, the second insert fails on the key and returns the job that won.
+6. **No duplicate AI work (v1).** A Grill session job is called a turn.
+   - `session.answer` and `session.skip` change the session, so each starts a new turn for the new `version`. The AI always sees every saved answer, including the answer to a revisited question. Repeating the same request carries an old `version` and gets `CONFLICT` before any job starts.
+   - `session.start` changes nothing the AI needs, so it reuses a turn when it can. It returns the first of these: a turn that is queued or running; the latest turn that succeeded, if the session has a current question; the latest turn for the current `version`, unless that turn failed. Only if none applies does it start a new turn.
+   - A turn's result is applied only if the session isn't `complete` and no newer turn has started for it. Otherwise it is dropped: Finish has closed the session, or the newer turn covers it.
+   - `criteria.draft` returns the session's latest draft job, unless that job failed. In v1 results are written only after Finish, and a complete session can't change, so one draft per session is enough. *(v2: drafts before Finish add the session version to the key.)*
+   - A job that `failed` can be retried. The retry is a new job with the next attempt number. A job that ended `unconfirmed` is returned as it is, with no retry. Finished jobs are never changed.
+   - The unique `jobs.idempotency_key` enforces this: `turn:{sessionId}:{version}:{attempt}` and `draft:{sessionId}:{attempt}`. If two requests race, the second insert fails on the key and returns the job that won.
    - `jobs.request_id` is required by the schema. In v1 the backend fills it with an ID it creates for the call; there is no receipt behind it.
 
 ## Operations
@@ -115,7 +117,7 @@ Every operation uses the ticket and user from `context`. All can return `ACCESS_
 
 | Operation | Who | Input | Checks | Returns | Main errors |
 | --- | --- | --- | --- | --- | --- |
-| `criteria.draft` | edit, own session | sessionId, requestId | In v1, only for a `complete` session; drafting before Finish is v2. Never starts a second job for the session (Background jobs, rule 6). Private sources and restricted comments are kept out of shared draft text | jobId | AI_LIMIT_REACHED |
+| `criteria.draft` | edit, own session | sessionId, requestId | In v1, only for a `complete` session; drafting before Finish is v2. Returns the session's latest draft job, and starts a new one only if there is none or the latest failed (Background jobs, rule 6). Private sources and restricted comments are kept out of shared draft text | jobId | AI_LIMIT_REACHED |
 | `criteria.getDraft` | owner of the work | none | Access rechecked | private draft | NOT_FOUND |
 | `criteria.saveDraft` | owner of the work | criteria, openDecisions, version | Text not empty, version current | new draft version | CONFLICT, INVALID_INPUT |
 | `criteria.approve` | edit | draftVersion, baseApprovedVersion, requestId | Edit access rechecked on the server, no newer approval, exact text and open decisions stored, guidance marked outdated | approved version | NOT_ALLOWED, CONFLICT, SAVE_FAILED |

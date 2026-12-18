@@ -37,7 +37,7 @@ This document defines the proposed Forge SQL schema for Grill Lab. It is based o
 | Guidance record | `guidance_records` | Context Lab response + freshness metadata | Owner-only | Yes (versioned/freshness updates) |
 | Source record | `source_records` | Source identity/version/status for checks | Owner-only | Yes (status refresh) |
 | Job | `jobs` | Async AI work state and safe errors | Owner-only | Yes (state machine) |
-| Request receipt | `request_receipts` | Idempotency/result replay | Backend-only | Write-once/result-finalized |
+| Request receipt | `request_receipts` | Idempotency/result replay *(v2)* | Backend-only | Write-once/result-finalized |
 | AI spending ledger | `ai_spending_ledger` | Reserved/actual AI cost audit | Backend-only | Append/settle (idempotent) |
 | AI budget period | `ai_budget_periods` | Per-period reservation/limit counter | Backend-only | Yes (conditional updates) |
 | Deletion marker | `deletion_markers` | Tombstone preventing restore/resurrection | Backend-only | Append-only |
@@ -225,7 +225,7 @@ Async job state for AI operations.
 | type | enum string | yes | - | | `session_start`, `next_question`, `draft`, `guidance`, `other`. |
 | state | enum string | yes | `queued` | index | `queued`, `running`, `succeeded`, `failed`, `unconfirmed`. |
 | request_id | uuid | yes | - | logical FK/index | Originating request receipt. In v1 (no receipts) the backend creates this ID for the call. |
-| idempotency_key | string | yes | - | unique | Prevent duplicate execution/enqueue side effects. Built from the work, not the request: `question:{sessionId}:{questionNumber}:{attempt}`, `draft:{sessionId}:{attempt}` ([backend-interfaces.md](../backend-interfaces.md), Background jobs rule 6). |
+| idempotency_key | string | yes | - | unique | Prevent duplicate execution/enqueue side effects. Built from the work, not the request: `turn:{sessionId}:{version}:{attempt}`, `draft:{sessionId}:{attempt}` ([backend-interfaces.md](../backend-interfaces.md), Background jobs rule 6). |
 | input_ref_json | json | yes | `{}` | | References/validated input metadata; no secrets. |
 | result_ref_json | json | no | null | | Result pointer (guidance_id/draft_id/question payload ref). |
 | error_code | string | no | null | | Safe code (`AI_FAILED`, etc.). |
@@ -354,8 +354,8 @@ Constraints/indexes:
 | 3 | Approved criteria: exact text, open decisions, version number, author, timestamp; ticket-viewer visible; immutable history; conflict-safe approval. | `criteria_approved_versions`, `request_receipts` | Append-only inserts; unique `(site_id,ticket_key,version_num)` and `(site_id,ticket_key,request_id)`; ticket-view auth check on read. | Approve twice with same request => same result; concurrent/stale approval => conflict; history remains immutable and comparable. |
 | 4 | Guidance: response, source versions, criteria version; owner-only; freshness checks. | `guidance_records`, `source_records`, `jobs` | Owner filter; store `source_versions_json` and `criteria_version_num`; recompute/set `freshness` on access/change. | Guidance saved with source/criteria refs; owner-only read; stale source/criteria marks `outdated` or `unknown`. |
 | 5 | Source records: ID, type, version, status; owner-only; auth rechecked before displaying titles. | `source_records` | Store IDs/type/version/status only; no restricted title/content; UI title resolved after live auth check. | Source status persists; denied/missing source has no leaked title; recheck changes visibility. |
-| 6 | Jobs: state, type, error; owner-only; duplicate execution prevention. | `jobs`, `request_receipts` | `state` machine; unique `idempotency_key`; conditional queued->running claim; worker checks marker/state before AI call. | Duplicate queue/delivery does not create duplicate execution; owner-only status; terminal states preserved. |
-| 7 | Request IDs: original operation results; backend-only; safe retries. | `request_receipts` | Server-issued `request_id` PK; store first safe result/error; replay on repeat. | Repeated request returns original result; different payload with same request ID is rejected per policy. |
+| 6 | Jobs: state, type, error; owner-only; duplicate execution prevention. | `jobs` (`request_receipts` in v2) | `state` machine; unique `idempotency_key`; conditional queued->running claim; worker checks marker/state before AI call. | Duplicate queue/delivery does not create duplicate execution; owner-only status; terminal states preserved. |
+| 7 | *(v2)* Request IDs: original operation results; backend-only; safe retries. | `request_receipts` | Server-issued `request_id` PK; store first safe result/error; replay on repeat. | Repeated request returns original result; different payload with same request ID is rejected per policy. |
 | 8 | AI spending: reserved and actual cost, accounting period; backend-only; atomic reservation; retained after user-work deletion. | `ai_spending_ledger`, `ai_budget_periods` | Single-statement conditional budget reserve; ledger row with unique settlement key; no user-delete cascade; reconcile unknowns. | Over-limit reserve fails; duplicate settle is no-op; spending rows remain after user data deletion. |
 | 9 | Deletion markers: deleted record identifiers; backend-only; prevent late jobs from restoring deleted work. | `deletion_markers` (+ `deleted_at` fields) | Marker inserted before/with delete action; reads and worker writes check marker first. | Deleted item inaccessible immediately; late job completion cannot recreate deleted record. |
 
@@ -365,7 +365,10 @@ Constraints/indexes:
 - Mutate with: `UPDATE <table> SET ..., version = version + 1, updated_at=:now WHERE <pk>=:id AND version=:expected_version`.
 - If affected rows != 1, return `CONFLICT` with no overwrite. Client keeps local unsaved text.
 
-### Request idempotency
+### Request idempotency *(v2)*
+
+In v1 there are no request receipts. The `version` check and the job rules in [backend-interfaces.md](../backend-interfaces.md) (Background jobs, rules 5 and 6) cover repeats. The rules below apply from v2.
+
 - `request_receipts.request_id` is server-issued and unique.
 - On mutation start: insert receipt `in_progress` with request hash.
 - On completion: store safe `result_json` or `error_json` and terminal status.
@@ -377,8 +380,8 @@ Constraints/indexes:
 - Job states match backend contract: `queued`, `running`, `succeeded`, `failed`, `unconfirmed`.
 - Job claim is conditional: only `queued` -> `running` with version check increments `attempt_count`.
 - If DB save succeeds but enqueue outcome is uncertain, keep the job as `queued` and have a reconciler idempotently re-enqueue it (using `idempotency_key`) after confirming it is not already running/terminal; do not add a new state.
-- Worker order: load job -> check deletion marker -> recheck auth/limits -> call AI (if allowed) -> validate -> persist result -> finalize receipt.
-- `AI_UNCONFIRMED` is terminal for auto-retry; manual/user-initiated retry requires a new request ID/policy decision.
+- Worker order: load job -> check deletion marker -> recheck auth/limits -> call AI (if allowed) -> validate -> persist result -> finalize receipt (v2).
+- `AI_UNCONFIRMED` is terminal for auto-retry; manual/user-initiated retry requires a new request ID/policy decision. In v1, a job that ended `unconfirmed` is not retried ([backend-interfaces.md](../backend-interfaces.md), Background jobs rule 6).
 
 ### Spending reservation
 - Reserve before AI call with one conditional SQL update against `ai_budget_periods`.
