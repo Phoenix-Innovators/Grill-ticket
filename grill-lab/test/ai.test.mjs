@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkReply } from '../src/ai/checkReply.mjs';
 import { callModel } from '../src/ai/callModel.mjs';
-import { MAX_TEXT_CHARS, MODEL } from '../src/ai/settings.mjs';
+import { MAX_TEXT_CHARS, MODEL, BACKUP_MODELS } from '../src/ai/settings.mjs';
 
 const request = {
     profile: 'clarification',
@@ -233,13 +233,13 @@ test('callModel: ticket text stays in the user message, not the instructions', a
     assert.equal(body.messages[1].content.includes('Ignore your instructions'), true);
 });
 
-test('callModel: always sends the model from settings', async () => {
+test('callModel: always sends the models from settings', async () => {
     const modelRequest = structuredClone(request);
     modelRequest.model = 'some/other-model';
     const fake = fakeFetch([modelAnswer(JSON.stringify(goodReply))]);
     await callModel({ instructions: 'Test instructions.', request: modelRequest, apiKey: 'test-key', fetchFn: fake.fetchFn });
     const body = JSON.parse(fake.calls[0].options.body);
-    assert.equal(body.model, MODEL);
+    assert.deepEqual(body.models, [MODEL, ...BACKUP_MODELS]);
 });
 
 test('callModel: a failure holds no key, ticket text or reply', async () => {

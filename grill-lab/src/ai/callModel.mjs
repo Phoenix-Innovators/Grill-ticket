@@ -1,4 +1,4 @@
-import { MODEL, PROVIDER_URL, TIMEOUT_MS, MAX_ATTEMPTS, MAX_REPLY_TOKENS } from './settings.mjs';
+import { MODEL, BACKUP_MODELS, PROVIDER_URL, TIMEOUT_MS, MAX_ATTEMPTS, MAX_REPLY_TOKENS } from './settings.mjs';
 import { checkReply } from './checkReply.mjs';
 
 function withTimeout(promise, ms) {
@@ -20,7 +20,7 @@ export async function callModel({ instructions, request, apiKey, fetchFn, timeou
                     'Content-Type': 'application/json',
                 },
                 body: JSON.stringify({
-                    model: MODEL,
+                    models: [MODEL, ...BACKUP_MODELS],
                     max_tokens: MAX_REPLY_TOKENS,
                     response_format: { type: 'json_object' },
                     messages: [
