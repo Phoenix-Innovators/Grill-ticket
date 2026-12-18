@@ -35,10 +35,10 @@ flowchart LR
 
 1. The backend takes the user and site from Forge's `context`, never from the screen. Confirm how the ticket ID arrives in `context.extension`.
 2. Access is checked on every call, including reads of saved work. If it cannot be confirmed, return nothing private.
-3. Drafts, sessions and guidance are private to their owner. Approved criteria are visible to anyone who can view the ticket.
+3. Drafts, sessions and guidance are private to their owner. Approved criteria are visible to anyone who can view the ticket. In v1 there is no approval, so a finished session and its results stay private to the person who ran it (#64).
 4. Input is validated: type, required fields, size and unknown fields.
 5. Changes carry a `version`. A stale version returns `CONFLICT` and keeps the user's text on screen.
-6. `requestId` is issued by the server (in `panel.open` and each change response). Repeating it returns the first result.
+6. ~~`requestId` is issued by the server (in `panel.open` and each change response). Repeating it returns the first result.~~ *(v2, moved Dec 18, 2026)* In v1, the `version` check in rule 5 stops stale and repeated changes. Screens may still send `requestId`; v1 doesn't need to store or check it.
 7. No operation lets the AI approve or change a Jira ticket.
 8. Save the user's input first, then start the AI job. If the save fails, return `SAVE_FAILED` and do not start the job.
 
@@ -67,7 +67,7 @@ Failure:
 | `AI_LIMIT_REACHED` | Usage or spending limit | Later |
 | `AI_FAILED` | AI failed or its output was rejected | If offered |
 | `AI_UNCONFIRMED` | Timed out; outcome unknown | No automatic retry |
-| `SAVE_FAILED` | Nothing new was saved | Yes, same `requestId` |
+| `SAVE_FAILED` | Nothing new was saved | Yes |
 
 Messages never include secrets, private text or restricted titles.
 
@@ -101,7 +101,8 @@ Every operation uses the ticket and user from `context`. All can return `ACCESS_
 | `session.skip` | owner of the work | sessionId, questionId, version, requestId | Question stays unresolved | jobId for next question | CONFLICT |
 | `session.revisit` | owner of the work | sessionId, questionId, version | Question belongs to session | question and previous answer | NOT_FOUND, CONFLICT |
 | `session.followUp` | owner of the work | sessionId, questionId, text, requestId | Does not count as an answer | jobId | AI_LIMIT_REACHED |
-| `session.pause` | owner of the work | sessionId, version | Also used to end a session; work is kept | status | CONFLICT |
+| `session.pause` | owner of the work | sessionId, version | Work is kept. `session.start` resumes it | status, version | CONFLICT |
+| `session.finish` | owner of the work | sessionId, version | Version current. Open questions become skipped, and nothing can change afterwards. Finishing twice changes nothing. The screen then calls `criteria.draft` for the results | status (`complete`), version | CONFLICT |
 
 ### Criteria
 
@@ -178,6 +179,12 @@ For building screens without a backend. All data is made up.
 
 ```json
 {"ok": true, "data": {"status": "paused", "version": 7}, "nextRequestId": "req-2"}
+```
+
+`session.finish`
+
+```json
+{"ok": true, "data": {"status": "complete", "version": 8}}
 ```
 
 `criteria.draft`
@@ -278,13 +285,13 @@ Storage is not chosen here (#1, gap G05). Whatever is chosen must hold these.
 
 | Record | Holds | Visible to | Needs |
 | --- | --- | --- | --- |
-| Grill session | Status, questions, answers, skips, clarity | Owner | Resume, version check |
+| Grill session | Status (`active`, `paused`, `complete`), questions, answers, skips, clarity | Owner | Resume, version check |
 | Criteria draft | Criteria, open decisions | Owner | Version check |
 | Approved criteria | Exact text, open decisions, number, who, when | Ticket viewers | Never overwritten, history, one winner on competing saves |
 | Guidance | Response, source versions, criteria version | Owner | Freshness check |
 | Source record | ID, type, version, status | Owner | Recheck access before showing titles |
 | Job | State, type, error | Owner | Duplicate protection |
-| Request ID | Result of the first attempt | Backend only | Safe repeats |
+| ~~Request ID~~ *(v2)* | Result of the first attempt | Backend only | Safe repeats |
 | AI spending | Reserved and actual cost, period | Backend only | Atomic reservation, survives deletion |
 | Deletion marker | What was deleted | Backend only | Stops late jobs restoring it |
 
