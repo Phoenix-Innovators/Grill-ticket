@@ -22,6 +22,7 @@ export async function callModel({ instructions, request, apiKey, fetchFn, timeou
                 body: JSON.stringify({
                     models: [MODEL, ...BACKUP_MODELS],
                     max_tokens: MAX_REPLY_TOKENS,
+                    reasoning: { effort: 'low' },
                     response_format: { type: 'json_object' },
                     messages: [
                         { role: 'system', content: instructions },
