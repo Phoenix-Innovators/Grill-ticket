@@ -1,3 +1,4 @@
+import { toScreenError } from '../src/frontend/screenError.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
@@ -41,7 +42,7 @@ test('after a save, a failed reload blocks the old question until a reload works
     if (operation === 'job.status') return ok({ state: 'succeeded', result: {} });
     if (operation === 'session.answer') return ok({ version: 2, jobId: 'job-2' });
     if (operation === 'session.get') {
-      if (!reloadWorks) return { ok: false, error: { code: 'UNKNOWN', message: 'Offline.', retryable: true } };
+      if (!reloadWorks) return { ok: false, error: { code: 'UNKNOWN', message: 'PRIVATE_PROVIDER_BODY', retryable: true } };
       return ok(calls.includes('session.answer') ? session(q2, 2) : session(q1, 1));
     }
     return ok({});
@@ -55,7 +56,7 @@ test('after a save, a failed reload blocks the old question until a reload works
   await act(() => grill().answer('My answer'));
   assert.equal(grill().needsReload, true);
   assert.equal(grill().reloadState, 'failed');
-  assert.equal(grill().error.message, 'Offline.');
+  assert.equal(grill().error.message, "We couldn't reach Grill Lab.");
 
   // The out-of-date question can't be answered, skipped, asked about or revisited.
   const before = calls.length;
@@ -127,7 +128,7 @@ test('after a follow-up, the question is reloaded, or blocked if that fails', as
     }
     if (operation === 'job.status') return ok({ state: 'succeeded', result: { payload: { reply: 'I mean this.' } } });
     if (!reloadWorks && ['session.get', 'session.revisit'].includes(operation)) {
-      return { ok: false, error: { code: 'UNKNOWN', message: 'Offline.', retryable: true } };
+      return { ok: false, error: { code: 'UNKNOWN', message: 'PRIVATE_PROVIDER_BODY', retryable: true } };
     }
     const text = reworded ? 'First, reworded?' : 'First?';
     if (operation === 'session.get') {
@@ -242,4 +243,12 @@ test('shows an error with a retry when the Jira context cannot be read', async (
   await settle();
   assert.equal(result().failed, false);
   assert.equal(result().call, backend);
+});
+
+test('screen errors discard provider messages, headers and unrecognized codes', () => {
+  for (const code of ['AI_FAILED', 'PRIVATE_CODE', '__proto__']) {
+    const safe = toScreenError({ code, message: 'PRIVATE_BODY', headers: 'PRIVATE_KEY', retryable: 'PRIVATE' });
+    assert.doesNotMatch(JSON.stringify(safe), /PRIVATE/);
+    assert.equal(safe.code, code === 'AI_FAILED' ? code : 'UNKNOWN');
+  }
 });

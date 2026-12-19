@@ -28,9 +28,6 @@ const renderHook = async (useHook) => {
     return () => latest;
 };
 
-// Lets pending promises and timers finish.
-const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
-
 // Mock backends with no delays. The same storage is kept so the panel can be "opened again".
 const createWorld = () => {
     const grillStorage = createStorage();
@@ -75,7 +72,12 @@ const openScreen = async (backend, { canEdit = true, failOpen = false } = {}) =>
         return response;
     };
     const screen = await renderHook(() => useCriteriaResults(call, { pollMs: 0 }));
-    await settle();
+    // Wait for the initial read and any resulting draft job, even on busy CI hosts.
+    const deadline = Date.now() + 2000;
+    while (screen().phase === 'loading' || screen().busy) {
+        assert.ok(Date.now() < deadline, 'Results screen did not settle');
+        await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+    }
     return { screen, calls };
 };
 
