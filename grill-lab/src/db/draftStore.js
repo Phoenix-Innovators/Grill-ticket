@@ -1,5 +1,6 @@
 // BE-03a (#165): private criteria drafts in Forge SQL (the `criteria_drafts` table, DB-01).
-// Drafts are owner-only. Each new draft for a session gets the next version number.
+// Drafts are owner-only and belong to one session. criteria.draft reuses a session's draft,
+// so a session normally has a single draft (version 1).
 
 import sql from '@forge/sql';
 import { ensureSchemaReady } from './status.js';
@@ -60,18 +61,21 @@ export async function saveDraft(
   return { draftId, sessionId, ticketKey, version, criteria: criteria || [], openDecisions: openDecisions || [] };
 }
 
-/** The caller's latest draft for this ticket. Missing and not-yours both return NOT_FOUND. */
-export async function getLatestDraft({ siteId, ticketKey, ownerAccountId }, deps) {
+/**
+ * The caller's latest draft for one session on this ticket.
+ * Missing and not-yours both return NOT_FOUND.
+ */
+export async function getLatestDraft({ siteId, ticketKey, ownerAccountId, sessionId }, deps) {
   await ensureSchemaReady(deps);
   const res = await sql
     .prepare(
       `SELECT * FROM criteria_drafts
-       WHERE site_id = ? AND ticket_key = ? AND owner_account_id = ?
+       WHERE site_id = ? AND ticket_key = ? AND owner_account_id = ? AND session_id = ?
          AND deleted_at IS NULL
-       ORDER BY updated_at DESC, version DESC
+       ORDER BY version DESC, updated_at DESC
        LIMIT 1`,
     )
-    .bindParams(siteId, ticketKey, ownerAccountId)
+    .bindParams(siteId, ticketKey, ownerAccountId, sessionId)
     .execute();
   const row = res?.rows?.[0];
   if (!row) throw new StoreError('NOT_FOUND', 'Draft not found');

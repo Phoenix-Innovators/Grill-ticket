@@ -72,8 +72,9 @@ const createFakeDrafts = () => {
       rows.push({ ...draft, version });
       return { ...draft, version };
     },
-    async getLatestDraft({ siteId, ticketKey, ownerAccountId }) {
-      const mine = rows.filter((r) => r.siteId === siteId && r.ticketKey === ticketKey && r.ownerAccountId === ownerAccountId);
+    async getLatestDraft({ siteId, ticketKey, ownerAccountId, sessionId }) {
+      const mine = rows.filter((r) => r.siteId === siteId && r.ticketKey === ticketKey
+        && r.ownerAccountId === ownerAccountId && r.sessionId === sessionId);
       if (!mine.length) throw Object.assign(new Error('Draft not found'), { code: 'NOT_FOUND' });
       return JSON.parse(JSON.stringify(mine[mine.length - 1]));
     },
@@ -328,12 +329,66 @@ test('after Finish, criteria.draft saves criteria and open decisions, and getDra
   assert.equal(drafts.rows.length, 1);
 });
 
-test('drafting again saves a new version', async () => {
-  const call = setup().as('alice');
+test('drafting again reuses the session\'s draft instead of saving another version', async () => {
+  const { as, drafts } = setup();
+  const call = as('alice');
   const { sessionId } = await answerSkipFinish(call);
   await call('criteria.draft', { sessionId, requestId: 'r1' });
-  await call('criteria.draft', { sessionId, requestId: 'r2' });
-  assert.equal((await call('criteria.getDraft')).data.version, 2);
+  const again = await call('criteria.draft', { sessionId, requestId: 'r2' });
+  assert.ok(again.data.jobId);
+  assert.equal(drafts.rows.length, 1);
+  assert.equal((await call('criteria.getDraft')).data.version, 1);
+});
+
+test('getDraft reads the draft of the session on screen, not an earlier session', async () => {
+  const call = setup().as('alice');
+  const first = await answerSkipFinish(call);
+  await call('criteria.draft', { sessionId: first.sessionId, requestId: 'r1' });
+  const second = await answerSkipFinish(call);
+  assert.notEqual(second.sessionId, first.sessionId);
+  // The second session has no draft yet, so the first session's draft must not be shown.
+  assert.equal((await call('criteria.getDraft')).error.code, 'NOT_FOUND');
+  assert.equal((await call('criteria.getDraft', { sessionId: first.sessionId })).data.sessionId, first.sessionId);
+  await call('criteria.draft', { sessionId: second.sessionId, requestId: 'r2' });
+  assert.equal((await call('criteria.getDraft')).data.sessionId, second.sessionId);
+});
+
+test('revisit on a finished session is a read-only look at the question', async () => {
+  const call = setup().as('alice');
+  const { sessionId, skippedText } = await answerSkipFinish(call);
+  const done = (await call('session.get', { sessionId })).data;
+  const skipped = done.skipped.find((q) => q.text === skippedText);
+  const revisit = await call('session.revisit', { sessionId, questionId: skipped.id, version: done.version });
+  assert.equal(revisit.ok, true);
+  assert.equal(revisit.data.question.text, skippedText);
+  assert.equal(revisit.data.previousAnswer, null);
+  const after = (await call('session.get', { sessionId })).data;
+  assert.equal(after.version, done.version);
+  assert.equal(after.status, 'complete');
+  // Answering is still refused on a finished session.
+  const answer = await call('session.answer', { sessionId, questionId: skipped.id, answer: 'Late', version: done.version });
+  assert.equal(answer.ok, false);
+});
+
+test('start recovers a session that was saved without its questions', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+  store.sessions.set('broken', {
+    id: 'broken', siteId: 'site-1', ticketKey: 'PI-1', ownerAccountId: 'alice', status: 'active',
+    version: 1, currentQuestionId: 'missing', clarity: {}, questions: [],
+  });
+  const started = await call('session.start', { requestId: 'r1' });
+  assert.equal(started.data.sessionId, 'broken');
+  const view = (await call('session.get', { sessionId: 'broken' })).data;
+  assert.ok(view.question);
+  assert.equal(store.sessions.size, 1);
+});
+
+test('createSession saves the questions before the session row', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../src/db/sessionStore.js', import.meta.url), 'utf8');
+  const body = source.slice(source.indexOf('export async function createSession'));
+  assert.ok(body.indexOf('saveQuestions(') < body.indexOf('INSERT INTO grill_sessions'));
 });
 
 test('only the owner can draft or read the criteria', async () => {

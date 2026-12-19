@@ -101,6 +101,10 @@ export async function createSession(session, deps) {
   const questions = session.questions || [];
   const currentQuestionId = session.currentQuestionId ?? questions[0]?.id ?? null;
 
+  // Save the questions first. The session row is only added once its questions exist,
+  // so a failed save never leaves a session that resume would find without questions.
+  await saveQuestions(session.sessionId, questions);
+
   await sql
     .prepare(
       `INSERT INTO grill_sessions
@@ -119,7 +123,6 @@ export async function createSession(session, deps) {
     )
     .execute();
 
-  await saveQuestions(session.sessionId, questions);
   return getSessionById(
     {
       sessionId: session.sessionId,

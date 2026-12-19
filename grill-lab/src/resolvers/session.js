@@ -5,6 +5,7 @@
 //   session.answer / session.skip -> { version, jobId }
 //   session.get, session.revisit, session.pause, session.finish, job.status
 //   criteria.draft -> { jobId }   criteria.getDraft -> { version, sessionId, criteria, openDecisions }
+//   (a draft belongs to one session; criteria.draft reuses the session's draft if it has one)
 // PR 1 has no AI: questions and criteria come from fixed lists, and each job is saved as finished.
 // Request receipts are v2 (moved Dec 18, 2026), so they are not used here.
 
@@ -154,6 +155,11 @@ export function registerSessionResolvers(resolver, { checkTicketAccess, deps = r
     if (existing && existing.status === SESSION_STATUS.PAUSED) {
       session = await save(who, existing, resumeSession(existing));
     }
+    // A session saved without its questions (an older failed save) gets them now, so Start can recover.
+    if (session && session.questions.length === 0) {
+      const questions = buildPlaceholderQuestions(newId);
+      session = await save(who, session, { ...session, questions, currentQuestionId: questions[0].id });
+    }
     if (!session) {
       session = await store.createSession({
         sessionId: newId(),
@@ -190,12 +196,22 @@ export function registerSessionResolvers(resolver, { checkTicketAccess, deps = r
   define('session.skip', respond((s, p) => skipQuestion(s, { questionId: p.questionId })));
 
   // Revisiting only reads the question. Nothing changes until a new answer is sent.
+  // On a finished session it is a read-only look, so the results screen can still open a skipped question.
   define('session.revisit', async (context, payload) => {
     const who = await requireEdit(context);
     const current = await loadOwn(who, payload.sessionId);
     requireVersion(current, payload.version);
-    const { session, previousAnswer } = revisitQuestion(current, { questionId: payload.questionId });
-    const question = session.questions.find((q) => q.id === payload.questionId);
+    let question;
+    let previousAnswer;
+    if (current.status === SESSION_STATUS.COMPLETE) {
+      question = current.questions.find((q) => q.id === payload.questionId);
+      if (!question) throw Object.assign(new Error(), { code: 'NOT_FOUND' });
+      previousAnswer = question.answer ?? null;
+    } else {
+      const result = revisitQuestion(current, { questionId: payload.questionId });
+      question = result.session.questions.find((q) => q.id === payload.questionId);
+      previousAnswer = result.previousAnswer;
+    }
     return {
       ok: true,
       data: {
@@ -224,30 +240,54 @@ export function registerSessionResolvers(resolver, { checkTicketAccess, deps = r
     return changed({ status: saved.status, version: saved.version });
   });
 
-  // Saves the criteria and open decisions from the caller's own session. Allowed at any point.
+  // The caller's draft for one session, or null if there is none yet.
+  const findDraft = async (who, sessionId) => {
+    try {
+      return await drafts.getLatestDraft({ ...who, sessionId });
+    } catch (err) {
+      if (err?.code === 'NOT_FOUND') return null;
+      throw err;
+    }
+  };
+
+  // Saves the criteria and open decisions from the caller's own session.
+  // If the session already has a draft, it is reused instead of saving another version (#168).
   define('criteria.draft', async (context, payload) => {
     const who = await requireEdit(context);
     const session = await loadOwn(who, payload.sessionId);
-    const { criteria, openDecisions } = buildPlaceholderDraft(session);
-    await drafts.saveDraft({
-      draftId: newId(),
-      siteId: who.siteId,
-      ticketKey: who.ticketKey,
-      sessionId: session.id,
-      ownerAccountId: who.ownerAccountId,
-      criteria,
-      openDecisions,
-    });
+    if (!(await findDraft(who, session.id))) {
+      const { criteria, openDecisions } = buildPlaceholderDraft(session);
+      await drafts.saveDraft({
+        draftId: newId(),
+        siteId: who.siteId,
+        ticketKey: who.ticketKey,
+        sessionId: session.id,
+        ownerAccountId: who.ownerAccountId,
+        criteria,
+        openDecisions,
+      });
+    }
     const jobId = await finishedJob('criteria_draft', who, payload.requestId, session.id);
     return changed({ jobId });
   });
 
-  // The caller's own latest draft. People who can only view the ticket have no draft to see.
-  define('criteria.getDraft', async (context) => {
+  // The caller's own draft for the session on screen: the `sessionId` sent, or else their latest session.
+  // People who can only view the ticket have no draft to see.
+  define('criteria.getDraft', async (context, payload) => {
     const access = await checkTicketAccess(context);
     if (!access.canView) throw new AccessError();
     if (!access.canEdit) throw Object.assign(new Error(), { code: 'NOT_FOUND' });
-    const draft = await drafts.getLatestDraft(caller(context));
+    const who = caller(context);
+    let sessionId = typeof payload.sessionId === 'string' && payload.sessionId ? payload.sessionId : null;
+    if (sessionId) {
+      sessionId = (await loadOwn(who, sessionId)).id;
+    } else {
+      const latest = await store.findLatestSession(who);
+      if (!latest) throw Object.assign(new Error(), { code: 'NOT_FOUND' });
+      sessionId = latest.id;
+    }
+    const draft = await findDraft(who, sessionId);
+    if (!draft) throw Object.assign(new Error(), { code: 'NOT_FOUND' });
     return {
       ok: true,
       data: {

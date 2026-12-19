@@ -80,7 +80,7 @@ const App = () => {
     <Stack space="space.200">
       {USE_MOCK && (
         <Text size="small" color="color.text.subtle">
-          Preview with sample data. No AI is connected, and progress is saved only in this browser.
+          Preview: no AI is connected yet, so questions and results are sample data. Your session and results are saved in Grill Lab.
         </Text>
       )}
       {SHOW_CONTEXT_LAB ? (
