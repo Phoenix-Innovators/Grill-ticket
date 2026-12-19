@@ -25,10 +25,11 @@ function toDomainSession(row, questionRows) {
     status: row.status,
     currentQuestionId: row.current_question_id,
     clarity,
-    version: row.version,
+    // Forge SQL can return numbers as strings, so convert them before comparing versions.
+    version: Number(row.version),
     questions: (questionRows || []).map((q) => ({
       id: q.question_id,
-      ordinal: q.ordinal,
+      ordinal: Number(q.ordinal),
       text: q.question_text,
       why: q.why_text || '',
       state: q.state,
@@ -45,6 +46,25 @@ export async function findActiveOrPausedSession({ siteId, ticketKey, ownerAccoun
        WHERE site_id = ? AND ticket_key = ? AND owner_account_id = ?
          AND deleted_at IS NULL
          AND status IN ('active', 'paused')
+       ORDER BY updated_at DESC LIMIT 1`
+    )
+    .bindParams(siteId, ticketKey, ownerAccountId)
+    .execute();
+
+  const row = res?.rows?.[0];
+  if (!row) return null;
+  const questions = await loadQuestions(row.session_id);
+  return toDomainSession(row, questions);
+}
+
+/** The caller's most recent session for this ticket, in any status (including complete), or null. */
+export async function findLatestSession({ siteId, ticketKey, ownerAccountId }, deps) {
+  await ensureSchemaReady(deps);
+  const res = await sql
+    .prepare(
+      `SELECT * FROM grill_sessions
+       WHERE site_id = ? AND ticket_key = ? AND owner_account_id = ?
+         AND deleted_at IS NULL
        ORDER BY updated_at DESC LIMIT 1`
     )
     .bindParams(siteId, ticketKey, ownerAccountId)
@@ -140,7 +160,8 @@ export async function updateSessionWithVersion(
     )
     .execute();
 
-  const affected = updateRes?.rowsAffected ?? updateRes?.meta?.changes ?? 0;
+  // Forge SQL reports changed rows as rows.affectedRows for an UPDATE.
+  const affected = Number(updateRes?.rows?.affectedRows ?? updateRes?.rowsAffected ?? 0);
   if (affected === 0) {
     throw new StoreError('CONFLICT', 'Session version conflict');
   }

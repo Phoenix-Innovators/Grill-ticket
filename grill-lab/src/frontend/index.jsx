@@ -27,11 +27,15 @@ const createCall = ({ accountId, extension }) => {
   const grill = createMockGrillBackend({ storage: createBrowserStorage(key) });
   const criteria = createMockCriteriaBackend({ base: grill, storage: createBrowserStorage(`${key}:criteria`) });
   const mockCall = createMockGuidanceBackend({ base: criteria, storage: createBrowserStorage(`${key}:guidance`) });
+  // BE-03a (#165): the Grill session, criteria drafts and their jobs use the real resolvers;
+  // guidance is still a mock. Mock job ids start with "crit-job" or "guide-job", so those stay mocks.
+  // Fully switching the screen off the mocks is #118.
+  const REAL = ['panel.open', 'criteria.draft', 'criteria.getDraft'];
+  const isMockJob = (payload) => /^(crit|guide)-job/.test(String(payload?.jobId));
   return (operation, payload) => {
-    if (operation === 'panel.open' || operation.startsWith('session.')) {
-      return invoke(operation, payload);
-    }
-    return mockCall(operation, payload);
+    const real = REAL.includes(operation) || operation.startsWith('session.')
+      || (operation === 'job.status' && !isMockJob(payload));
+    return real ? invoke(operation, payload) : mockCall(operation, payload);
   };
 };
 
