@@ -160,3 +160,136 @@ test('denies access to a session from another Jira ticket', () => {
   assert.equal(result.ok, false);
   assert.equal(result.error.code, 'NOT_FOUND');
 });
+
+// Session lifecycle security tests
+
+const lifecycleSession = {
+  session_id: 'session-123',
+  owner_account_id: 'user-123',
+  site_id: 'site-123',
+  ticket_key: 'TEST-123',
+  deleted_at: null,
+  expires_at: null
+};
+
+const lifecycleIdentity = {
+  accountId: 'user-123',
+  siteId: 'site-123',
+  ticketKey: 'TEST-123'
+};
+
+test('allows an owned session that has not expired', () => {
+  const session = {
+    ...lifecycleSession,
+    expires_at: new Date(Date.now() + 60000).toISOString()
+  };
+
+  const result = checkSessionOwnership(
+    session, lifecycleIdentity
+  );
+
+  assert.equal(result.ok, true);
+});
+
+test('denies access to an expired session', () => {
+  const session = {
+    ...lifecycleSession,
+    expires_at: new Date(Date.now() - 60000).toISOString()
+  };
+
+  const result = checkSessionOwnership(
+    session, lifecycleIdentity
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'NOT_FOUND');
+});
+
+test('denies access when expiration has been reached', () => {
+  const session = {
+    ...lifecycleSession,
+    expires_at: new Date().toISOString()
+  };
+
+  const result = checkSessionOwnership(
+    session, lifecycleIdentity
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'NOT_FOUND');
+});
+
+test('denies access to a deleted session', () => {
+  const session = {
+    ...lifecycleSession,
+    deleted_at: new Date().toISOString()
+  };
+
+  const result = checkSessionOwnership(
+    session, lifecycleIdentity
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'NOT_FOUND');
+});
+
+test('denies access when expiration is invalid', () => {
+  const invalidValues = [
+    'invalid-date',
+    '',
+    12345,
+    {},
+    new Date('invalid-date')
+  ];
+
+  for (const expires_at of invalidValues) {
+    const result = checkSessionOwnership(
+      { ...lifecycleSession, expires_at },
+      lifecycleIdentity
+    );
+
+    assert.equal(result.ok, false);
+    assert.equal(result.error.code, 'NOT_FOUND');
+  }
+});
+
+test('denies access when lifecycle fields are missing', () => {
+  const sessions = [
+    { ...lifecycleSession, deleted_at: undefined },
+    { ...lifecycleSession, expires_at: undefined }
+  ];
+
+  for (const session of sessions) {
+    const result = checkSessionOwnership(
+      session, lifecycleIdentity
+    );
+
+    assert.equal(result.ok, false);
+    assert.equal(result.error.code, 'NOT_FOUND');
+  }
+});
+
+test('expired, deleted and missing sessions share the same response', () => {
+  const missing = checkSessionOwnership(
+    null, lifecycleIdentity
+  );
+
+  const expired = checkSessionOwnership(
+    {
+      ...lifecycleSession,
+      expires_at: new Date(Date.now() - 60000).toISOString()
+    },
+    lifecycleIdentity
+  );
+
+  const deleted = checkSessionOwnership(
+    {
+      ...lifecycleSession,
+      deleted_at: new Date().toISOString()
+    },
+    lifecycleIdentity
+  );
+
+  assert.deepEqual(expired, missing);
+  assert.deepEqual(deleted, missing);
+});

@@ -14,6 +14,7 @@ const context = {
   }
 };
 
+
 const identity = {
   accountId: 'user-123',
   siteId: 'site-123',
@@ -24,8 +25,11 @@ const session = {
   session_id: 'session-123',
   owner_account_id: 'user-123',
   site_id: 'site-123',
-  ticket_key: 'TEST-123'
+  ticket_key: 'TEST-123',
+  deleted_at: null,
+  expires_at: null
 };
+
 
 const allowEdit = async () => ({
   ok: true,
