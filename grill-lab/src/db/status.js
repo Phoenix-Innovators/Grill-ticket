@@ -1,5 +1,7 @@
 // DB-02: lets the app detect pending or failed schema and refuse to save.
 
+import { migrationRunner as defaultMigrationRunner } from '@forge/sql';
+import { kvs as defaultStore } from '@forge/kvs';
 import { EXPECTED_MIGRATION_NAMES } from './migrations.js';
 import { STATUS_KEY } from './runner.js';
 
@@ -16,11 +18,13 @@ export class SchemaNotReadyError extends Error {
 }
 
 /** Compare applied migrations against the expected list. */
+// With no arguments it checks the real Forge SQL migrations and status record,
+// which is how the session store calls it.
 export async function getSchemaStatus({
-  migrationRunner,
-  store,
+  migrationRunner = defaultMigrationRunner,
+  store = defaultStore,
   expected = EXPECTED_MIGRATION_NAMES,
-}) {
+} = {}) {
   const appliedEntries = await migrationRunner.list();
   const applied = new Set(appliedEntries.map((m) => m.name));
   const pending = expected.filter((name) => !applied.has(name));
