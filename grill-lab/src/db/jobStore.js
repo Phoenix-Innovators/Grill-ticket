@@ -1,6 +1,6 @@
 // BE-03a (#165): background job records in Forge SQL (the `jobs` table, DB-01).
-// PR 1 has no AI yet, so each question job is saved as already finished.
-// PR 2 (#128, #77) will queue real AI jobs and update their state here.
+// Placeholder work (#165) is saved as already finished. Real AI jobs (#77) are saved as queued,
+// claimed once by the worker, and finished once: a finished job never changes.
 
 import sql from '@forge/sql';
 import { ensureSchemaReady } from './status.js';
@@ -37,12 +37,107 @@ export async function createSucceededJob(
   return jobId;
 }
 
-/** Reads one job. Missing jobs and other people's jobs both return NOT_FOUND. */
+const parseJson = (value) => {
+  try {
+    return typeof value === 'string' ? JSON.parse(value) : (value ?? undefined);
+  } catch {
+    return undefined;
+  }
+};
+
+const affected = (res) => Number(res?.rows?.affectedRows ?? 0);
+
+/**
+ * Saves a queued AI job. The unique `idempotency_key` means the same work is saved only once:
+ * if a job with this key already exists, that job is returned instead and nothing new is queued.
+ * Returns { jobId, created }.
+ */
+export async function createQueuedJob(
+  { jobId, siteId, ticketKey, ownerAccountId, type, idempotencyKey, input },
+  deps,
+) {
+  await ensureSchemaReady(deps);
+  await sql
+    .prepare(
+      `INSERT INTO jobs
+         (job_id, site_id, ticket_key, owner_account_id, type, state, request_id,
+          idempotency_key, input_ref_json, attempt_count)
+       VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, 0)
+       ON DUPLICATE KEY UPDATE job_id = job_id`,
+    )
+    .bindParams(jobId, siteId, ticketKey, ownerAccountId, type, jobId, idempotencyKey, JSON.stringify(input || {}))
+    .execute();
+  const res = await sql
+    .prepare(`SELECT job_id FROM jobs WHERE site_id = ? AND idempotency_key = ? LIMIT 1`)
+    .bindParams(siteId, idempotencyKey)
+    .execute();
+  const existing = res?.rows?.[0]?.job_id;
+  if (!existing) throw new StoreError('SAVE_FAILED', 'Job not saved');
+  return { jobId: existing, created: existing === jobId };
+}
+
+/** Moves a queued job to running. Only one caller can win, so a job is worked on at most once. */
+export async function claimJob(jobId) {
+  const res = await sql
+    .prepare(
+      `UPDATE jobs
+       SET state = 'running', attempt_count = attempt_count + 1, started_at = CURRENT_TIMESTAMP(3),
+           version = version + 1, updated_at = CURRENT_TIMESTAMP(3)
+       WHERE job_id = ? AND state = 'queued' AND deleted_at IS NULL`,
+    )
+    .bindParams(jobId)
+    .execute();
+  return affected(res) === 1;
+}
+
+/** Finishes a running job once. Returns false if it was already finished, so nothing is overwritten. */
+export async function finishJob({ jobId, state, result, errorCode }) {
+  const res = await sql
+    .prepare(
+      `UPDATE jobs
+       SET state = ?, result_ref_json = ?, error_code = ?, finished_at = CURRENT_TIMESTAMP(3),
+           version = version + 1, updated_at = CURRENT_TIMESTAMP(3)
+       WHERE job_id = ? AND state = 'running'`,
+    )
+    .bindParams(state, result === undefined ? null : JSON.stringify(result), errorCode ?? null, jobId)
+    .execute();
+  return affected(res) === 1;
+}
+
+/** Reads a job for the worker (no owner check: the worker runs as the app, never for the screen). */
+export async function readJobForWorker(jobId) {
+  const res = await sql
+    .prepare(
+      `SELECT job_id, site_id, ticket_key, owner_account_id, type, state, input_ref_json, deleted_at
+       FROM jobs WHERE job_id = ? LIMIT 1`,
+    )
+    .bindParams(jobId)
+    .execute();
+  const row = res?.rows?.[0];
+  if (!row) return null;
+  return {
+    jobId: row.job_id,
+    siteId: row.site_id,
+    ticketKey: row.ticket_key,
+    ownerAccountId: row.owner_account_id,
+    type: row.type,
+    state: row.state,
+    input: parseJson(row.input_ref_json) || {},
+    deleted: Boolean(row.deleted_at),
+  };
+}
+
+/**
+ * Reads one job. Missing jobs and other people's jobs both return NOT_FOUND.
+ * `runningSeconds` is how long a running job has been running, for the stuck-job check.
+ */
 export async function getJob({ jobId, siteId, ticketKey, ownerAccountId }, deps) {
   await ensureSchemaReady(deps);
   const res = await sql
     .prepare(
-      `SELECT job_id, state, result_ref_json, error_code FROM jobs
+      `SELECT job_id, state, result_ref_json, error_code,
+              TIMESTAMPDIFF(SECOND, started_at, CURRENT_TIMESTAMP(3)) AS running_seconds
+       FROM jobs
        WHERE job_id = ? AND site_id = ? AND ticket_key = ? AND owner_account_id = ?
          AND deleted_at IS NULL
        LIMIT 1`,
@@ -51,12 +146,11 @@ export async function getJob({ jobId, siteId, ticketKey, ownerAccountId }, deps)
     .execute();
   const row = res?.rows?.[0];
   if (!row) throw new StoreError('NOT_FOUND', 'Job not found');
-
-  let result;
-  try {
-    result = typeof row.result_ref_json === 'string' ? JSON.parse(row.result_ref_json) : row.result_ref_json;
-  } catch {
-    result = undefined;
-  }
-  return { jobId: row.job_id, state: row.state, result: result || undefined, errorCode: row.error_code || undefined };
+  return {
+    jobId: row.job_id,
+    state: row.state,
+    result: parseJson(row.result_ref_json),
+    errorCode: row.error_code || undefined,
+    runningSeconds: row.running_seconds == null ? undefined : Number(row.running_seconds),
+  };
 }

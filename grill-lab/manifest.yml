@@ -15,6 +15,10 @@ modules:
     - key: schema-migration-consumer
       queue: schema-migration-queue
       function: run-migration-consumer
+    # BE-07 (#77): runs AI jobs outside the 25-second resolver limit.
+    - key: ai-job-consumer
+      queue: ai-job-queue
+      function: run-ai-job
   trigger:
     - key: schema-migration-install-trigger
       function: enqueue-migration
@@ -31,6 +35,10 @@ modules:
     - key: run-migration-consumer
       handler: db/handlers.runMigrationConsumer
       timeoutSeconds: 900
+    # Longer than the two-minute job deadline, so the job can always record its outcome.
+    - key: run-ai-job
+      handler: ai/aiJobs.aiJobConsumer
+      timeoutSeconds: 180
     - key: enqueue-migration
       handler: db/handlers.enqueueMigration
     - key: migration-hourly-check

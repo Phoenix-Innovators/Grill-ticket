@@ -25,6 +25,8 @@ import {
 } from '../grill/session.js';
 import { buildPlaceholderDraft } from '../grill/placeholderCriteria.js';
 import { buildPlaceholderQuestions, clarityFor } from '../grill/placeholderQuestions.js';
+import { jobError } from '../ai/jobRunner.js';
+import { STUCK_AFTER_MS } from '../ai/limits.js';
 
 // Fixed messages only: nothing from the ticket, the answers or the error itself reaches the screen.
 const ERRORS = {
@@ -302,7 +304,15 @@ export function registerSessionResolvers(resolver, { checkTicketAccess, deps = r
   define('job.status', async (context, payload) => {
     const who = await requireEdit(context);
     if (typeof payload.jobId !== 'string' || !payload.jobId) throw Object.assign(new Error(), { code: 'NOT_FOUND' });
-    const job = await jobs.getJob({ jobId: payload.jobId, ...who });
-    return { ok: true, data: { jobId: job.jobId, state: job.state, result: job.result } };
+    let job = await jobs.getJob({ jobId: payload.jobId, ...who });
+    // A job still running long after its deadline was lost (for example, the worker stopped).
+    // Its outcome is unknown, so it becomes unconfirmed and is not retried automatically (#77).
+    if (job.state === 'running' && job.runningSeconds * 1000 > STUCK_AFTER_MS) {
+      if (jobs.finishJob) await jobs.finishJob({ jobId: job.jobId, state: 'unconfirmed', errorCode: 'AI_UNCONFIRMED' });
+      job = { ...job, state: 'unconfirmed', errorCode: 'AI_UNCONFIRMED' };
+    }
+    const data = { jobId: job.jobId, state: job.state, result: job.result };
+    if (job.state === 'failed' || job.state === 'unconfirmed') data.error = jobError(job.errorCode);
+    return { ok: true, data };
   });
 }
