@@ -26,7 +26,8 @@ import {
 import { buildPlaceholderDraft } from '../grill/placeholderCriteria.js';
 import { buildPlaceholderQuestions, clarityFor } from '../grill/placeholderQuestions.js';
 import { jobError } from '../ai/jobRunner.js';
-import { STUCK_AFTER_MS } from '../ai/limits.js';
+import { REQUEUE_AFTER_MS, STUCK_AFTER_MS } from '../ai/limits.js';
+import { enqueueAiJob } from '../ai/aiJobs.js';
 
 // Fixed messages only: nothing from the ticket, the answers or the error itself reaches the screen.
 const ERRORS = {
@@ -64,6 +65,7 @@ const realDeps = () => ({
   jobs: jobStore,
   drafts: draftStore,
   newId: () => crypto.randomUUID(),
+  requeue: (jobId) => enqueueAiJob(jobId),
 });
 
 /**
@@ -73,7 +75,7 @@ const realDeps = () => ({
  * @param {object} [options.deps] Replaceable store, jobs, drafts and id maker, for tests
  */
 export function registerSessionResolvers(resolver, { checkTicketAccess, deps = realDeps() }) {
-  const { store, jobs, drafts, newId } = deps;
+  const { store, jobs, drafts, newId, requeue } = deps;
 
   const caller = (context) => ({
     siteId: context?.cloudId || 'default-site',
@@ -310,6 +312,15 @@ export function registerSessionResolvers(resolver, { checkTicketAccess, deps = r
     if (job.state === 'running' && job.runningSeconds * 1000 > STUCK_AFTER_MS) {
       if (jobs.finishJob) await jobs.finishJob({ jobId: job.jobId, state: 'unconfirmed', errorCode: 'AI_UNCONFIRMED' });
       job = { ...job, state: 'unconfirmed', errorCode: 'AI_UNCONFIRMED' };
+    }
+    // A job still queued long after it was saved may never have reached the queue. Queue it again:
+    // the worker claims each job only once, so this can't run it twice.
+    if (job.state === 'queued' && job.ageSeconds * 1000 > REQUEUE_AFTER_MS && requeue) {
+      try {
+        await requeue(job.jobId);
+      } catch (err) {
+        console.warn('[job.status] could not queue the job again', err?.name);
+      }
     }
     const data = { jobId: job.jobId, state: job.state, result: job.result };
     if (job.state === 'failed' || job.state === 'unconfirmed') data.error = jobError(job.errorCode);

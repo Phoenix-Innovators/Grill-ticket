@@ -39,12 +39,15 @@ class DeadlineError extends Error {
   }
 }
 
-const withDeadline = (promise, ms) => {
+// Starts `operation` only if time is left, then stops waiting at the deadline.
+// Waiting stops, but an operation already started may still finish (see #169 for cancellation).
+const withDeadline = (operation, ms) => {
+  if (!(ms > 0)) return Promise.reject(new DeadlineError());
   let timer;
   const deadline = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new DeadlineError()), Math.max(0, ms));
+    timer = setTimeout(() => reject(new DeadlineError()), ms);
   });
-  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+  return Promise.race([Promise.resolve().then(operation), deadline]).finally(() => clearTimeout(timer));
 };
 
 /**
@@ -55,7 +58,8 @@ const withDeadline = (promise, ms) => {
  */
 
 /**
- * Runs one job. Never throws, so the queue doesn't redeliver work that may already have called the AI.
+ * Runs one job. Never throws. Before a job is claimed, a failure returns `retry: true`, so the
+ * consumer can ask the queue to deliver it again; after a claim, nothing is retried automatically.
  *
  * @param {{jobId: string}} message
  * @param {object} [deps]
@@ -100,17 +104,22 @@ export async function runAiJob(
     if (!handler) return await finish('failed', 'no_handler', { errorCode: 'AI_FAILED' });
 
     // Deleted or replaced work is dropped before the AI is called.
-    if (job.deleted || !(await withDeadline(handler.isStillWanted(job), left()))) {
+    if (job.deleted || !(await withDeadline(() => handler.isStillWanted(job), left()))) {
       return await finish('succeeded', 'dropped', { result: { type: job.type, dropped: true } });
     }
 
     const reservation = await counter.reserve(now());
     if (!reservation.ok) return await finish('failed', 'limit_reached', { errorCode: 'AI_LIMIT_REACHED' });
 
+    if (!(left() > 0)) {
+      // Out of time before the call: the AI was not called, so the call is given back.
+      await counter.release(reservation.periods);
+      return await finish('failed', 'deadline_before_call', { errorCode: 'AI_FAILED' });
+    }
     sent = true;
     let reply;
     try {
-      reply = await withDeadline(handler.call(job), left());
+      reply = await withDeadline(() => handler.call(job), left());
     } catch {
       // A timeout or a thrown error: the call may have reached the AI, so the outcome is unknown.
       reply = { ok: false, code: 'AI_UNCONFIRMED' };
@@ -126,16 +135,17 @@ export async function runAiJob(
 
     // A late result for work that was deleted or replaced while the AI was answering is not saved.
     const fresh = await jobs.readJobForWorker(jobId);
-    if (!fresh || fresh.deleted || !(await withDeadline(handler.isStillWanted(job), left()))) {
+    if (!fresh || fresh.deleted || !(await withDeadline(() => handler.isStillWanted(job), left()))) {
       return await finish('succeeded', 'dropped_late', { result: { type: job.type, dropped: true } });
     }
 
-    await withDeadline(handler.save(job, reply.result), left());
+    await withDeadline(() => handler.save(job, reply.result), left());
     return await finish('succeeded', 'succeeded', { result: { type: job.type } });
   } catch (err) {
     if (!claimed) {
-      log.warn?.('[ai job] could not start', err?.name);
-      return { outcome: 'not_started' };
+      // Nothing was claimed and the AI was not called, so the queue can safely deliver it again.
+      log.warn?.('[ai job] could not start, asking the queue to retry', err?.name);
+      return { outcome: 'not_started', retry: true };
     }
     // After the AI may have been called, the outcome is unknown. Before that, it simply failed.
     const state = sent ? 'unconfirmed' : 'failed';

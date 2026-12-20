@@ -50,7 +50,7 @@ const affected = (res) => Number(res?.rows?.affectedRows ?? 0);
 /**
  * Saves a queued AI job. The unique `idempotency_key` means the same work is saved only once:
  * if a job with this key already exists, that job is returned instead and nothing new is queued.
- * Returns { jobId, created }.
+ * Returns { jobId, created, state }.
  */
 export async function createQueuedJob(
   { jobId, siteId, ticketKey, ownerAccountId, type, idempotencyKey, input },
@@ -68,12 +68,12 @@ export async function createQueuedJob(
     .bindParams(jobId, siteId, ticketKey, ownerAccountId, type, jobId, idempotencyKey, JSON.stringify(input || {}))
     .execute();
   const res = await sql
-    .prepare(`SELECT job_id FROM jobs WHERE site_id = ? AND idempotency_key = ? LIMIT 1`)
+    .prepare(`SELECT job_id, state FROM jobs WHERE site_id = ? AND idempotency_key = ? LIMIT 1`)
     .bindParams(siteId, idempotencyKey)
     .execute();
-  const existing = res?.rows?.[0]?.job_id;
-  if (!existing) throw new StoreError('SAVE_FAILED', 'Job not saved');
-  return { jobId: existing, created: existing === jobId };
+  const row = res?.rows?.[0];
+  if (!row?.job_id) throw new StoreError('SAVE_FAILED', 'Job not saved');
+  return { jobId: row.job_id, created: row.job_id === jobId, state: row.state };
 }
 
 /** Moves a queued job to running. Only one caller can win, so a job is worked on at most once. */
@@ -129,14 +129,15 @@ export async function readJobForWorker(jobId) {
 
 /**
  * Reads one job. Missing jobs and other people's jobs both return NOT_FOUND.
- * `runningSeconds` is how long a running job has been running, for the stuck-job check.
+ * `runningSeconds` (running jobs) and `ageSeconds` (all jobs) are for the stuck-job checks.
  */
 export async function getJob({ jobId, siteId, ticketKey, ownerAccountId }, deps) {
   await ensureSchemaReady(deps);
   const res = await sql
     .prepare(
       `SELECT job_id, state, result_ref_json, error_code,
-              TIMESTAMPDIFF(SECOND, started_at, CURRENT_TIMESTAMP(3)) AS running_seconds
+              TIMESTAMPDIFF(SECOND, started_at, CURRENT_TIMESTAMP(3)) AS running_seconds,
+              TIMESTAMPDIFF(SECOND, created_at, CURRENT_TIMESTAMP(3)) AS age_seconds
        FROM jobs
        WHERE job_id = ? AND site_id = ? AND ticket_key = ? AND owner_account_id = ?
          AND deleted_at IS NULL
@@ -152,5 +153,6 @@ export async function getJob({ jobId, siteId, ticketKey, ownerAccountId }, deps)
     result: parseJson(row.result_ref_json),
     errorCode: row.error_code || undefined,
     runningSeconds: row.running_seconds == null ? undefined : Number(row.running_seconds),
+    ageSeconds: row.age_seconds == null ? undefined : Number(row.age_seconds),
   };
 }

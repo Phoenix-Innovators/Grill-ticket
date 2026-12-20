@@ -12,6 +12,9 @@ export const JOB_DEADLINE_MS = 2 * 60 * 1000;
 /** A job still "running" this long after it started is treated as unconfirmed. */
 export const STUCK_AFTER_MS = JOB_DEADLINE_MS + 60 * 1000;
 
+/** A job still queued this long is queued again (its first queueing may have been lost). */
+export const REQUEUE_AFTER_MS = 60 * 1000;
+
 /** All calls share one OpenRouter key, so they share one counter. */
 export const CALL_COUNTER_SCOPE = 'openrouter';
 

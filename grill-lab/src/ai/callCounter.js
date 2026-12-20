@@ -71,14 +71,29 @@ export function createCallCounter({ store = sqlCounterStore, checkSchema = store
     async reserve(now = Date.now()) {
       if (checkSchema) await ensureSchemaReady();
       const taken = [];
-      for (const { key, limit } of periodKeys(now)) {
-        await store.ensurePeriod(key, limit);
-        if (!(await store.tryIncrement(key))) {
-          // Nothing was sent, so the periods already taken can be given back.
-          for (const done of taken) await store.decrement(done);
-          return { ok: false, code: 'AI_LIMIT_REACHED' };
+      const giveBack = async () => {
+        // Each period is given back on its own, so one failure doesn't stop the others.
+        for (const done of taken) {
+          try {
+            await store.decrement(done);
+          } catch {
+            // Best effort: the AI was not called.
+          }
         }
-        taken.push(key);
+      };
+      try {
+        for (const { key, limit } of periodKeys(now)) {
+          await store.ensurePeriod(key, limit);
+          if (!(await store.tryIncrement(key))) {
+            // Nothing was sent, so the periods already taken can be given back.
+            await giveBack();
+            return { ok: false, code: 'AI_LIMIT_REACHED' };
+          }
+          taken.push(key);
+        }
+      } catch (err) {
+        await giveBack();
+        throw err;
       }
       return { ok: true, periods: taken };
     },

@@ -1,6 +1,7 @@
 // BE-07 (#77): starts AI jobs on a Forge queue and runs them in the queue consumer.
 // The resolver only saves the job and queues it, so the screen never waits on the AI.
 // The consumer has its own time limit (manifest `timeoutSeconds`), longer than the job deadline.
+// A job that is still queued can always be queued again: the worker claims each job only once.
 
 import crypto from 'node:crypto';
 import { Queue } from '@forge/events';
@@ -15,10 +16,17 @@ export const AI_JOB_QUEUE = 'ai-job-queue';
  */
 export const AI_JOB_HANDLERS = {};
 
+/** Puts a job on the queue. Safe to repeat: the worker claims each job only once. */
+export async function enqueueAiJob(jobId, { queue = new Queue({ key: AI_JOB_QUEUE }) } = {}) {
+  await queue.push({ body: { jobId } });
+}
+
 /**
  * Saves the job (once per idempotency key) and queues it.
- * Repeating the same work returns the existing job and queues nothing new.
- * Returns { jobId, created }.
+ * Repeating the same work returns the existing job. If that job is still queued, it is queued
+ * again, so a job whose first queueing was lost can always be recovered. Returns { jobId, created }.
+ * If queueing fails, the job stays queued (it may or may not have reached the queue) and the
+ * error is passed on: repeating the start, or `job.status`, queues it again.
  */
 export async function startAiJob(
   { siteId, ticketKey, ownerAccountId, type, idempotencyKey, input },
@@ -33,22 +41,20 @@ export async function startAiJob(
     idempotencyKey,
     input,
   });
-  if (!saved.created) return saved;
-  try {
-    await queue.push({ body: { jobId: saved.jobId } });
-  } catch (err) {
-    // The AI was never called, so the job can safely be marked failed and started again.
-    if (await jobs.claimJob(saved.jobId)) {
-      await jobs.finishJob({ jobId: saved.jobId, state: 'failed', errorCode: 'AI_FAILED' });
-    }
-    throw err;
+  if (saved.created || saved.state === 'queued') {
+    await enqueueAiJob(saved.jobId, { queue });
   }
-  return saved;
+  return { jobId: saved.jobId, created: saved.created };
 }
 
-/** Forge queue consumer. Never throws, so the platform doesn't redeliver a job that may have run. */
+/**
+ * Forge queue consumer. A failure before the job is claimed is thrown, so the platform delivers
+ * the job again; nothing has called the AI yet. After a claim, it never throws.
+ */
 export const aiJobConsumer = async (event) => {
   const jobId = event?.body?.jobId ?? event?.payload?.jobId;
   if (typeof jobId !== 'string' || !jobId) return { outcome: 'missing' };
-  return runAiJob({ jobId }, { handlers: AI_JOB_HANDLERS });
+  const result = await runAiJob({ jobId }, { handlers: AI_JOB_HANDLERS });
+  if (result.retry) throw new Error('AI job could not start; retrying delivery');
+  return result;
 };

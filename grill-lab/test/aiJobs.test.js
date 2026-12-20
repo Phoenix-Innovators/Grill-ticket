@@ -41,9 +41,9 @@ const createJobStore = () => {
     jobs,
     async createQueuedJob({ jobId, siteId, ticketKey, ownerAccountId, type, idempotencyKey, input }) {
       const existing = [...jobs.values()].find((j) => j.siteId === siteId && j.idempotencyKey === idempotencyKey);
-      if (existing) return { jobId: existing.jobId, created: false };
+      if (existing) return { jobId: existing.jobId, created: false, state: existing.state };
       jobs.set(jobId, { jobId, siteId, ticketKey, ownerAccountId, type, idempotencyKey, input, state: 'queued', deleted: false });
-      return { jobId, created: true };
+      return { jobId, created: true, state: 'queued' };
     },
     async claimJob(jobId) {
       const j = jobs.get(jobId);
@@ -143,7 +143,7 @@ test('a job calls the AI once, saves the result and succeeds', async () => {
   assert.equal(t.jobs.jobs.get(jobId).state, 'succeeded');
 });
 
-test('starting the same work twice saves one job and queues it once', async () => {
+test('starting the same work twice saves one job; a still-queued job is queued again, a finished one is not', async () => {
   const t = setup();
   const pushes = [];
   const start = () =>
@@ -155,7 +155,14 @@ test('starting the same work twice saves one job and queues it once', async () =
   const second = await start();
   assert.equal(second.jobId, first.jobId);
   assert.equal(second.created, false);
-  assert.equal(pushes.length, 1);
+  assert.equal(t.jobs.jobs.size, 1);
+  // Still queued, so it is queued again (its first queueing may have been lost).
+  assert.equal(pushes.length, 2);
+
+  await t.run(first.jobId);
+  await start();
+  assert.equal(pushes.length, 2); // finished: nothing more is queued
+  assert.equal(t.calls(), 1);
 });
 
 test('a repeated or concurrent delivery of one job calls the AI only once', async () => {
@@ -269,20 +276,80 @@ test('a job type with no handler fails safely without calling anything', async (
   assert.equal(t.counterStore.rows.size, 0);
 });
 
-test('if queueing fails, the job is marked failed so it can be started again', async () => {
+test('if queueing fails, the job stays queued and starting again queues it', async () => {
   const t = setup();
-  await assert.rejects(
+  let down = true;
+  const pushes = [];
+  const start = () =>
     startAiJob(
       { siteId: 'site-1', ticketKey: 'PI-1', ownerAccountId: 'alice', type: 'next_question', idempotencyKey: 'k', input: {} },
-      { jobs: t.jobs, queue: { push: async () => { throw new Error('queue down'); } }, newId: () => 'job-x' },
-    ),
-  );
-  assert.equal(t.jobs.jobs.get('job-x').state, 'failed');
+      {
+        jobs: t.jobs,
+        queue: { push: async (m) => { if (down) throw new Error('queue down'); pushes.push(m); } },
+        newId: () => 'job-x',
+      },
+    );
+  await assert.rejects(start());
+  assert.equal(t.jobs.jobs.get('job-x').state, 'queued');
+  down = false;
+  await start();
+  assert.equal(pushes.length, 1);
+  assert.equal((await t.run('job-x')).outcome, 'succeeded');
+});
+
+test('if the job cannot be read before it is claimed, the runner asks for the delivery to be retried', async () => {
+  const t = setup();
+  const { jobId } = await t.queue();
+  const broken = { ...t.jobs, readJobForWorker: async () => { throw new Error('database busy'); } };
+  const out = await runAiJob({ jobId }, { jobs: broken, counter: t.counter, handlers: {}, now: () => T0, log: quiet });
+  assert.equal(out.retry, true);
+  assert.equal(t.jobs.jobs.get(jobId).state, 'queued');
+  assert.equal(t.calls(), 0);
+  // The retried delivery works.
+  assert.equal((await t.run(jobId)).outcome, 'succeeded');
+});
+
+test('if a counter step fails, calls already taken are given back', async () => {
+  const store = createCounterStore();
+  const failing = {
+    ...store,
+    ensurePeriod: async (key, limit) => {
+      if (key.startsWith('minute:')) throw new Error('database busy');
+      return store.ensurePeriod(key, limit);
+    },
+  };
+  const counter = createCallCounter({ store: failing });
+  await assert.rejects(counter.reserve(T0));
+  assert.equal(store.rows.get('day:2026-12-19').used, 0);
+});
+
+test('when time runs out before the AI call, the AI is not called and the call is given back', async () => {
+  const t = setup();
+  const { jobId } = await t.queue();
+  let clock = T0;
+  const slowCounter = {
+    reserve: async (now) => {
+      const r = await t.counter.reserve(now);
+      clock += 5 * MINUTE; // the reservation took longer than the job deadline
+      return r;
+    },
+    release: (periods) => t.counter.release(periods),
+  };
+  const out = await runAiJob({ jobId }, {
+    jobs: t.jobs, counter: slowCounter, handlers: { next_question: {
+      isStillWanted: async () => true,
+      call: async () => { throw new Error('must not be called'); },
+      save: async () => {},
+    } }, now: () => clock, log: quiet,
+  });
+  assert.equal(out.outcome, 'deadline_before_call');
+  assert.equal(t.jobs.jobs.get(jobId).state, 'failed');
+  assert.equal(t.counterStore.rows.get('minute:2026-12-19T10:00').used, 0);
 });
 
 // ---- job.status ----
 
-const statusFor = async (job, { finished = [] } = {}) => {
+const statusFor = async (job, { finished = [], requeued = [] } = {}) => {
   const handlers = {};
   registerSessionResolvers(
     { define: (name, fn) => { handlers[name] = fn; } },
@@ -292,6 +359,7 @@ const statusFor = async (job, { finished = [] } = {}) => {
         store: {},
         drafts: {},
         newId: () => 'id',
+        requeue: async (jobId) => { requeued.push(jobId); },
         jobs: {
           getJob: async () => job,
           finishJob: async (change) => { finished.push(change); return true; },
@@ -315,6 +383,16 @@ test('job.status reports a stuck running job as unconfirmed, with a safe error',
   const running = await statusFor({ jobId: 'j2', state: 'running', runningSeconds: 30 });
   assert.equal(running.data.state, 'running');
   assert.equal(running.data.error, undefined);
+});
+
+test('job.status queues a job again when it has been queued too long, and only then', async () => {
+  const requeued = [];
+  const old = await statusFor({ jobId: 'j1', state: 'queued', ageSeconds: 300 }, { requeued });
+  assert.equal(old.data.state, 'queued');
+  assert.deepEqual(requeued, ['j1']);
+  await statusFor({ jobId: 'j2', state: 'queued', ageSeconds: 5 }, { requeued });
+  await statusFor({ jobId: 'j3', state: 'succeeded', ageSeconds: 300 }, { requeued });
+  assert.deepEqual(requeued, ['j1']);
 });
 
 test('job.status gives failed jobs a safe error, never the stored text', async () => {
