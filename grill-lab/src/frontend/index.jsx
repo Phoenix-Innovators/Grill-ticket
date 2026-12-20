@@ -6,13 +6,17 @@ import { invoke, view } from '@forge/bridge';
 import { ContextLab } from './context-lab/ContextLab';
 import { CriteriaResults } from './criteria-results/CriteriaResults';
 import { GrillSession } from './grill-session/GrillSession';
-import { createMockCriteriaBackend } from './mock/mockCriteriaBackend';
-import { createBrowserStorage, createMockGrillBackend } from './mock/mockGrillBackend';
-import { createMockGuidanceBackend } from './mock/mockGuidanceBackend';
+import { createCall as createBackendCall } from './createCall';
 import { useBackend } from './useBackend';
 
-// Change to false when the resolvers in docs/backend-interfaces.md are built.
-const USE_MOCK = true;
+// The Grill session and its results use the Forge resolvers (#118). Change to true to run
+// every screen on the browser mocks instead, for example to try the error states in the README.
+// Don't commit that change.
+const USE_MOCK = false;
+
+// The resolvers still use fixed sample questions and criteria until the AI is connected.
+// Change to true then, which removes the preview note.
+const AI_CONNECTED = false;
 
 // Hidden in v1 because its guidance is still sample data. Change to true for v2 (#61).
 const SHOW_CONTEXT_LAB = false;
@@ -20,24 +24,8 @@ const SHOW_CONTEXT_LAB = false;
 // Revisit on answered questions). Off for v1 (#136). Set true to bring them back.
 const SHOW_V2_GRILL_CONTROLS = false;
 
-const createCall = ({ accountId, extension }) => {
-  if (!USE_MOCK) return (operation, payload) => invoke(operation, payload);
-  // One saved mock session, results and guidance per person and ticket.
-  const key = `grill-lab-mock:${accountId}:${extension.issue.id}`;
-  const grill = createMockGrillBackend({ storage: createBrowserStorage(key) });
-  const criteria = createMockCriteriaBackend({ base: grill, storage: createBrowserStorage(`${key}:criteria`) });
-  const mockCall = createMockGuidanceBackend({ base: criteria, storage: createBrowserStorage(`${key}:guidance`) });
-  // BE-03a (#165): the Grill session, criteria drafts and their jobs use the real resolvers;
-  // guidance is still a mock. Mock job ids start with "crit-job" or "guide-job", so those stay mocks.
-  // Fully switching the screen off the mocks is #118.
-  const REAL = ['panel.open', 'criteria.draft', 'criteria.getDraft'];
-  const isMockJob = (payload) => /^(crit|guide)-job/.test(String(payload?.jobId));
-  return (operation, payload) => {
-    const real = REAL.includes(operation) || operation.startsWith('session.')
-      || (operation === 'job.status' && !isMockJob(payload));
-    return real ? invoke(operation, payload) : mockCall(operation, payload);
-  };
-};
+// Context Lab guidance has no resolvers yet, so it stays a browser mock (see createCall.js).
+const createCall = (context) => createBackendCall(context, { useMock: USE_MOCK, invoke });
 
 const getContext = () => view.getContext();
 
@@ -78,9 +66,11 @@ const App = () => {
   // The final panel layout is open gap G13 and FE-01 (#32), which may replace this.
   return (
     <Stack space="space.200">
-      {USE_MOCK && (
+      {!AI_CONNECTED && (
         <Text size="small" color="color.text.subtle">
-          Preview: no AI is connected yet, so questions and results are sample data. Your session and results are saved in Grill Lab.
+          {USE_MOCK
+            ? 'Preview: no AI is connected yet, so questions and results are sample data. Your session and results are saved only in this browser.'
+            : 'Preview: no AI is connected yet, so questions and results are sample data. Your session and results are saved in Grill Lab.'}
         </Text>
       )}
       {SHOW_CONTEXT_LAB ? (

@@ -22,7 +22,7 @@ const STATUS = {
 
 // What to tell the user for errors where the backend's own message isn't enough.
 const ERROR_HELP = {
-  CONFLICT: 'This Grill session changed somewhere else. Load the latest, then send again. If the question has moved on, your text is kept under Revisit.',
+  CONFLICT: 'This Grill session changed somewhere else, for example in another tab. Nothing from this change was saved. Load the latest, then check the question before you send again.',
   SAVE_FAILED: 'Nothing was saved. Your text is still here, so you can try again.',
   AI_FAILED: 'Your saved work is safe. You can try again.',
   AI_UNCONFIRMED: "Your saved work is safe. We won't try again on our own. You can check whether the result arrived.",
