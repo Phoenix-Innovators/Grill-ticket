@@ -118,6 +118,13 @@ test('checkReply: two statements with the same id fail', () => {
     assert.deepEqual(result, { ok: false, code: 'AI_FAILED' });
 });
 
+test('checkReply: a statement and a source with the same id fail', () => {
+    const reply = structuredClone(goodReply);
+    reply.statements[0].id = 'ticket-1';
+    const result = checkReply(JSON.stringify(reply), request);
+    assert.deepEqual(result, { ok: false, code: 'AI_FAILED' });
+});
+
 test('checkReply: a criteriaStatus that does not match the request fails', () => {
     const guidanceRequest = {
         profile: 'technical_analysis',

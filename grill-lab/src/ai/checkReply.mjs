@@ -88,16 +88,18 @@ function collectText(value, found) {
     return found;
 }
 
-function hasDuplicateIds(value) {
+function hasDuplicateIds(value, seen = new Set()) {
     if (Array.isArray(value)) {
-        const ids = value.filter((item) => item && item.id).map((item) => item.id);
-        if (new Set(ids).size !== ids.length) {
-            return true;
-        }
-        return value.some((item) => hasDuplicateIds(item));
+        return value.some((item) => hasDuplicateIds(item, seen));
     }
     if (value && typeof value === 'object') {
-        return Object.values(value).some((child) => hasDuplicateIds(child));
+        if (value.id) {
+            if (seen.has(value.id)) {
+                return true;
+            }
+            seen.add(value.id);
+        }
+        return Object.values(value).some((child) => hasDuplicateIds(child, seen));
     }
     return false;
 }
