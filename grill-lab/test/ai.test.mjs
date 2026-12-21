@@ -256,6 +256,15 @@ test('callModel: a 400, 401 or 403 returns AI_FAILED without a second try', asyn
     }
 });
 
+test('callModel: a 408 or 504 returns AI_UNCONFIRMED without a second try', async () => {
+    for (const status of [408, 504]) {
+        const fake = fakeFetch([{ status, ok: false }, modelAnswer(JSON.stringify(goodReply))]);
+        const result = await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', fetchFn: fake.fetchFn });
+        assert.deepEqual(result, { ok: false, code: 'AI_UNCONFIRMED' });
+        assert.equal(fake.calls.length, 1);
+    }
+});
+
 test('callModel: a cut-off reply is retried', async () => {
     const fake = fakeFetch([modelAnswer(JSON.stringify(goodReply), 'length'), modelAnswer(JSON.stringify(goodReply))]);
     const result = await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', fetchFn: fake.fetchFn });
