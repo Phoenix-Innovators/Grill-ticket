@@ -16,6 +16,7 @@ export async function callModel({ instructions, request, apiKey, fetchFn, timeou
         try {
             response = await withTimeout(fetchFn(PROVIDER_URL, {
                 method: 'POST',
+                redirect: 'error',
                 headers: {
                     Authorization: `Bearer ${apiKey}`,
                     'Content-Type': 'application/json',

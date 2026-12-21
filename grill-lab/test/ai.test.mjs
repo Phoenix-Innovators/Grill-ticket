@@ -241,6 +241,12 @@ test('callModel: a null reply body is retried, not a crash', async () => {
     assert.equal(fake.calls.length, 2);
 });
 
+test('callModel: refuses redirects on the provider request', async () => {
+    const fake = fakeFetch([modelAnswer(JSON.stringify(goodReply))]);
+    await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', fetchFn: fake.fetchFn });
+    assert.equal(fake.calls[0].options.redirect, 'error');
+});
+
 test('callModel: a cut-off reply is retried', async () => {
     const fake = fakeFetch([modelAnswer(JSON.stringify(goodReply), 'length'), modelAnswer(JSON.stringify(goodReply))]);
     const result = await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', fetchFn: fake.fetchFn });
