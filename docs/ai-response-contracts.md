@@ -194,9 +194,9 @@ Skipped questions appear in `openDecisions`, never as answered criteria. There i
 
 The backend checks every response before it is shown or saved.
 
-[ai-response.schema.json](ai-response.schema.json) (JSON Schema 2020-12) covers the field, type and allowed-value checks. The backend must still check that `sourceIds` match supplied sources, excerpts appear in them, IDs are unique, the profile and type match the request, `criteriaStatus` matches, and sizes are within limits.
+[ai-response.schema.json](../grill-lab/src/ai/ai-response.schema.json) (JSON Schema 2020-12) covers the field, type and allowed-value checks. The backend must still check that `sourceIds` match supplied sources, excerpts appear in them, IDs are unique, the profile and type match the request, `criteriaStatus` matches, and sizes are within limits.
 
-**When the app is scaffolded (#7):** move this schema file to the app's AI code folder (expected `src/ai/`) and update this link.
+The schema lives in the app's AI code folder (`grill-lab/src/ai/`) so the backend can load it.
 
 1. It parses as one JSON object, with no extra text.
 2. All required fields exist with the right types and allowed values.

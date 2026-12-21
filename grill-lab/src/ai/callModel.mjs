@@ -1,0 +1,83 @@
+import { MODEL, BACKUP_MODELS, PROVIDER_URL, TIMEOUT_MS, MAX_ATTEMPTS, MAX_REPLY_TOKENS } from './settings.mjs';
+import { checkReply } from './checkReply.mjs';
+
+function withTimeout(promise, ms, controller) {
+    let timer;
+    const timeout = new Promise((resolve, reject) => {
+        timer = setTimeout(() => {
+            controller.abort();
+            reject(new Error('timeout'));
+        }, ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+export async function callModel({ instructions, request, apiKey, fetchFn, timeoutMs = TIMEOUT_MS }) {
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+        const deadline = Date.now() + timeoutMs;
+        const controller = new AbortController();
+        let response;
+        try {
+            response = await withTimeout(fetchFn(PROVIDER_URL, {
+                method: 'POST',
+                redirect: 'error',
+                signal: controller.signal,
+                headers: {
+                    Authorization: `Bearer ${apiKey}`,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    models: [MODEL, ...BACKUP_MODELS],
+                    max_tokens: MAX_REPLY_TOKENS,
+                    reasoning: { effort: 'low' },
+                    response_format: { type: 'json_object' },
+                    messages: [
+                        { role: 'system', content: instructions },
+                        { role: 'user', content: JSON.stringify(request) },
+                    ],
+                }),
+            }), timeoutMs, controller);
+        } catch {
+            return { ok: false, code: 'AI_UNCONFIRMED' };
+        }
+
+        if (response.status === 429) {
+            return { ok: false, code: 'AI_LIMIT_REACHED' };
+        }
+        if (response.status === 400 || response.status === 401 || response.status === 403) {
+            return { ok: false, code: 'AI_FAILED' };
+        }
+        if (response.status === 408 || response.status === 504) {
+            return { ok: false, code: 'AI_UNCONFIRMED' };
+        }
+        if (!response.ok) {
+            continue;
+        }
+
+        let bodyText;
+        try {
+            bodyText = await withTimeout(response.text(), deadline - Date.now(), controller);
+        } catch {
+            return { ok: false, code: 'AI_UNCONFIRMED' };
+        }
+
+        let data;
+        try {
+            data = JSON.parse(bodyText);
+        } catch {
+            continue;
+        }
+
+        const choice = data && data.choices && data.choices[0];
+        const badEndings = ['length', 'content_filter', 'error'];
+        if (!choice || !choice.message || badEndings.includes(choice.finish_reason)) {
+            continue;
+        }
+
+        const result = checkReply(choice.message.content, request);
+        if (result.ok) {
+            return result;
+        }
+    }
+    return { ok: false, code: 'AI_FAILED' };
+}
