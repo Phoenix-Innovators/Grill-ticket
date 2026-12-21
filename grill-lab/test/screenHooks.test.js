@@ -245,6 +245,12 @@ test('shows an error with a retry when the Jira context cannot be read', async (
   assert.equal(result().call, backend);
 });
 
+test('NOT_CONNECTED has its own safe screen message (#162)', () => {
+  const safe = toScreenError({ code: 'NOT_CONNECTED', message: 'PRIVATE_BODY', retryable: false });
+  assert.equal(safe.code, 'NOT_CONNECTED');
+  assert.doesNotMatch(JSON.stringify(safe), /PRIVATE/);
+});
+
 test('screen errors discard provider messages, headers and unrecognized codes', () => {
   for (const code of ['AI_FAILED', 'PRIVATE_CODE', '__proto__']) {
     const safe = toScreenError({ code, message: 'PRIVATE_BODY', headers: 'PRIVATE_KEY', retryable: 'PRIVATE' });

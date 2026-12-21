@@ -64,6 +64,7 @@ Failure:
 | `NOT_FOUND` | Missing, expired, or not yours. Same answer for all three | No |
 | `CONFLICT` | A newer version exists | After comparing |
 | `SOURCE_UNAVAILABLE` | A source could not be read | Yes |
+| `NOT_CONNECTED` | The user hasn't allowed Grill Lab to access Jira yet (no Forge user grant, #162). Per user, so it reveals nothing about the ticket | After allowing access |
 | `AI_LIMIT_REACHED` | Usage or spending limit | Later |
 | `AI_FAILED` | AI failed or its output was rejected | If offered |
 | `AI_UNCONFIRMED` | Timed out; outcome unknown | No automatic retry |
@@ -89,7 +90,7 @@ Every operation uses the ticket and user from `context`. All can return `ACCESS_
 | Operation | Who | Input | Checks | Returns | Main errors |
 | --- | --- | --- | --- | --- | --- |
 | `panel.open` | view | none | Access, then saved work | session and job summary, approved criteria, canEdit | ACCESS_DENIED |
-| `sources.check` | view | none | Each source with the user's own access | source list with status | ACCESS_DENIED |
+| `sources.check` | view | none | Each source with the user's own access | source list with status | ACCESS_DENIED, NOT_CONNECTED |
 
 ### Grill session
 
