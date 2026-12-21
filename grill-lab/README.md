@@ -1,30 +1,51 @@
 # Grill Lab (Forge app)
 
-A Forge app written in JavaScript that adds a **Grill Lab** panel to Jira issues. Right now it shows the Grill session screen with sample questions. No AI or session backend is connected yet.
+A Forge app written in JavaScript that adds a **Grill Lab** panel to Jira issues. v1 shows the **Grill session** screen with a **mock** backend for questions and results; the resolvers can read the current Jira issue and run Forge SQL migrations. Live AI and persisted sessions on shared storage are still being wired ([#118](https://github.com/Phoenix-Innovators/Grill-ticket/issues/118), [#165](https://github.com/Phoenix-Innovators/Grill-ticket/issues/165)).
 
 See [developer.atlassian.com/platform/forge](https://developer.atlassian.com/platform/forge/) for Forge documentation and tutorials.
 
 ## Prerequisites
-- Node.js and npm
-- Forge CLI: `npm install -g @forge/cli`. See [Set up Forge](https://developer.atlassian.com/platform/forge/getting-started/).
+- Node.js **24** and npm (matches [CI](https://github.com/Phoenix-Innovators/Grill-ticket/blob/main/.github/workflows/ci.yml))
+- Forge CLI: `npm install -g @forge/cli`. See [Set up Forge](https://developer.atlassian.com/platform/forge/getting-started/). Keep the CLI reasonably current; older versions can disagree with `manifest.yml` rules.
 - Contributor access to the **Grill Lab** app in the Atlassian developer console. Ask the app admin (Yodit) to add you using your Atlassian account email.
 - Development Jira site: `one-atlas-ufiq.atlassian.net`. The shared `development` app is already installed there. To install it on another site, you need to be a site admin on that site.
 
 ## Setup
+From the repository root:
 ```
 forge login
 cd grill-lab
 npm ci
-forge lint
+forge lint -e yourname
 ```
-Log in with your own Atlassian API token. Never commit it.
+Log in with your own Atlassian API token. Never commit it. Always pass **`-e yourname`** for `forge lint`, `forge deploy`, `forge tunnel`, and `forge logs` so Forge does not prompt for a default environment.
+
+### Local checks (no Jira required)
+Run these before you open a pull request (there is no separate `build` or `type-check` script in this package):
+```
+npm run lint
+npm test
+forge lint -e yourname
+```
+The required GitHub **`check`** job runs `npm ci`, lint, tests, and critical `npm audit` (see [ci.yml](../.github/workflows/ci.yml)).
+`npm ci` may print peer-dependency and `npm audit` warnings from Forge UI Kit dependencies. CI fails only on **critical** audit findings. Dependency updates are tracked in [SEC-05 #84](https://github.com/Phoenix-Innovators/Grill-ticket/issues/84).
 
 ## Use your own environment
 Test in your own Forge development environment, so you don't overwrite anyone else's work. Name it after yourself; the commands below use `yourname`.
 
 One-time setup, from the `grill-lab` folder:
+
+**macOS / Linux**
 ```
 export PANEL_TITLE="Grill Lab - yourname"
+forge environments create -e yourname
+forge deploy -e yourname
+forge install -e yourname --product jira --site one-atlas-ufiq.atlassian.net
+```
+
+**Windows (PowerShell)**
+```powershell
+$env:PANEL_TITLE = "Grill Lab - yourname"
 forge environments create -e yourname
 forge deploy -e yourname
 forge install -e yourname --product jira --site one-atlas-ufiq.atlassian.net
@@ -34,7 +55,7 @@ forge install -e yourname --product jira --site one-atlas-ufiq.atlassian.net
 - If the install is refused, ask the app admin (Yodit) for help.
 - Always include `-e`, so you know which environment you're changing.
 
-`PANEL_TITLE` puts your name in the ticket's app menu, so you can tell your panel from the shared one. The open panel's heading then shows your name twice ("Grill Lab - yourname - yourname") because Jira adds the environment name there. That's expected. Set it in the terminal before you deploy or tunnel to your own environment. Run `unset PANEL_TITLE` before deploying to `development`.
+`PANEL_TITLE` puts your name in the ticket's app menu, so you can tell your panel from the shared one. The open panel's heading then shows your name twice ("Grill Lab - yourname - yourname") because Jira adds the environment name there. That's expected. Set it in the terminal before you deploy or tunnel to your own environment. Clear it before deploying to `development` (`unset PANEL_TITLE` on macOS/Linux, `Remove-Item Env:PANEL_TITLE` in PowerShell).
 
 ## Verify the panel
 Open a Jira issue (for example PI-26) and open the **Grill Lab** panel. You should see **Clarify the work** and a **Start Grill session** button. Context Lab is hidden in v1.
@@ -95,9 +116,8 @@ To use the real backend later, set `USE_MOCK` to `false` in `src/frontend/index.
 - Sample questions, sample guidance and mock backends: `src/frontend/mock/`
 - Backend (resolver functions): `src/resolvers/index.js`. See [Forge resolvers](https://developer.atlassian.com/platform/forge/runtime-reference/forge-resolver/).
 
-Run a tunnel to send panel requests to your local code:
+Run a tunnel to send panel requests to your local code (set `PANEL_TITLE` the same way as in setup):
 ```
-export PANEL_TITLE="Grill Lab - yourname"
 forge tunnel -e yourname
 ```
 Press `Ctrl + C` to stop. Stop the tunnel before you switch branches or reinstall packages.
@@ -112,23 +132,27 @@ forge install -e yourname --product jira --site one-atlas-ufiq.atlassian.net --u
 ```
 Say yes to the permission prompt. The upgrade also starts the database setup. About 1-2 minutes later, `forge logs -e yourname` should show `Schema migrations applied:`. Compare the listed names with the migration definitions in `src/db/migrations.js`. The hourly check should show `Schema migrations applied: none` when the schema is current. An unrecognized entry means the runner reported a name outside this deployment’s list. Check the deployed version before relying on that run.
 
-## Verify the panel
-Open a Jira issue (for example PI-26) and add **your** Grill Lab panel, not the shared one. You should see:
-- `Hello world!`: the frontend loaded
-- `Hello, world!`: the resolver replied. If the panel is stuck on `Loading...`, the resolver call failed.
-
-While tunneling, your terminal also shows the request. If it doesn't, you're probably looking at a different environment.
+While tunneling, the Forge CLI logs traffic when the panel **invokes a resolver**. The default Grill session uses a **mock** backend, so Start / answer / Finish does not call resolvers and will not produce resolver logs. Resolver traffic appears when something calls `invoke` (for example BE-08 `sources.check` diagnostics, or the live backend after [#118](https://github.com/Phoenix-Innovators/Grill-ticket/issues/118)).
 
 ## Test a pull request
+Check out the PR branch (`git fetch` and `git checkout <branch>`, or `gh pr checkout <number>` if you use GitHub CLI). From `grill-lab/`:
 ```
-gh pr checkout <number>
 npm ci
-forge lint
-export PANEL_TITLE="Grill Lab - yourname"
-forge deploy -e yourname
-forge tunnel -e yourname
+npm run lint
+npm test
+forge lint -e yourname
 ```
-Check the panel, then press `Ctrl + C`.
+Deploy and tunnel with your personal `-e yourname` and `PANEL_TITLE` as above. Check the panel on a Jira issue, then press `Ctrl + C`.
+
+Required GitHub checks on the PR include **`check`** (install, lint, test, critical audit) and **`dependency-review`**.
+
+## v1 release flow (December 2026)
+1. Feature branch → open a PR targeting **`main`**.
+2. Wait for required CI checks to pass; address review comments.
+3. Merge to **`main`**.
+4. Deploy to the shared Forge **`development`** environment by hand (below). Automated staging and production deploys are [#44](https://github.com/Phoenix-Innovators/Grill-ticket/issues/44) / [#45](https://github.com/Phoenix-Innovators/Grill-ticket/issues/45); environment inventory and secrets are [#42](https://github.com/Phoenix-Innovators/Grill-ticket/issues/42).
+
+There is no **`staging`** branch in the repository yet, so the full staging → reviewed promotion → `main` → production path is not in use.
 
 ## Shared development environment
 Proposed rules, to confirm with the app admin:
@@ -154,13 +178,19 @@ All environments installed on the site read the same real Jira data, so take car
 - Developer console: **Logs**, then set **Environment** to yours. Times are shown in UTC.
 
 ## Environment settings
-The starter app doesn't need any environment variables. Never commit `.env`, `*.pem` or `*.key` files. The root `.gitignore` already blocks them.
+- **`PANEL_TITLE`** (optional): set in the shell before deploy/tunnel to label a personal environment (see above). Declared in `manifest.yml` with default `Grill Lab`.
+- **Encrypted Forge variables** (optional, advanced): synthetic external AI tests may use provider keys set with `forge variables set --encrypt` per environment. Names and handling are in [SEC-02](https://github.com/Phoenix-Innovators/Grill-ticket/blob/main/docs/sec-02-data-protection.md). Never commit values.
+
+Never commit `.env`, `*.pem` or `*.key` files. The root `.gitignore` already blocks them.
+
+Database schema is applied by migrations in `src/db/`; see [docs/db/schema.md](../docs/db/schema.md). A separate migration operations guide is [#3](https://github.com/Phoenix-Innovators/Grill-ticket/issues/3) (not written yet).
 
 ## Troubleshooting
 - **Panel stays blank or keeps loading:** check the browser console, then `forge logs`.
 - **Permission error on deploy or tunnel:** you haven't been added as a contributor yet.
 - **Panel shows an old version:** hard refresh with Cmd + Shift + R.
-- **`npm audit` warnings:** these come from Forge's own dependencies and are tracked in SEC-08 (#87).
+- **`npm audit` warnings:** these come from Forge UI Kit dependencies; CI blocks only critical issues. Track updates via [SEC-05 #84](https://github.com/Phoenix-Innovators/Grill-ticket/issues/84).
+- **`forge lint` reports `MAJOR_VERSION_RULE`:** the next deploy to that environment needs a scope or module approval. See [When Forge asks for approval](#when-forge-asks-for-approval-major-version-upgrade). Lint can still exit with 0 errors.
 
 ## Support
 See [Get help](https://developer.atlassian.com/platform/forge/get-help/) for how to get help and give feedback.

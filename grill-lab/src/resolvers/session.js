@@ -1,0 +1,329 @@
+// BE-03a (#165), PR 1: Grill session resolvers backed by Forge SQL.
+// Follows the Grill session and job operations in docs/backend-interfaces.md:
+//   panel.open -> { canEdit, session }
+//   session.start -> { sessionId, jobId }      (resumes an active or paused session)
+//   session.answer / session.skip -> { version, jobId }
+//   session.get, session.revisit, session.pause, session.finish, job.status
+//   criteria.draft -> { jobId }   criteria.getDraft -> { version, sessionId, criteria, openDecisions }
+//   (a draft belongs to one session; criteria.draft reuses the session's draft if it has one)
+// PR 1 has no AI: questions and criteria come from fixed lists, and each job is saved as finished.
+// Request receipts are v2 (moved Dec 18, 2026), so they are not used here.
+
+import crypto from 'node:crypto';
+import * as sessionStore from '../db/sessionStore.js';
+import * as jobStore from '../db/jobStore.js';
+import * as draftStore from '../db/draftStore.js';
+import {
+  answerQuestion,
+  finishSession,
+  pauseSession,
+  resumeSession,
+  revisitQuestion,
+  SESSION_STATUS,
+  skipQuestion,
+  toView,
+} from '../grill/session.js';
+import { buildPlaceholderDraft } from '../grill/placeholderCriteria.js';
+import { buildPlaceholderQuestions, clarityFor } from '../grill/placeholderQuestions.js';
+import { jobError } from '../ai/jobRunner.js';
+import { REQUEUE_AFTER_MS, STUCK_AFTER_MS } from '../ai/limits.js';
+import { enqueueAiJob } from '../ai/aiJobs.js';
+
+// Fixed messages only: nothing from the ticket, the answers or the error itself reaches the screen.
+const ERRORS = {
+  ACCESS_DENIED: ['Ticket access could not be confirmed.', false],
+  NOT_FOUND: ["This saved work isn't available.", false],
+  CONFLICT: ['Your session changed. Reload to continue.', false],
+  INVALID_INPUT: ['Check your input and try again.', false],
+  SAVE_FAILED: ["Your change wasn't saved.", true],
+};
+
+const CODE_ALIASES = { UNAUTHORIZED: 'ACCESS_DENIED', FORBIDDEN: 'ACCESS_DENIED' };
+
+class AccessError extends Error {
+  constructor() {
+    super('Access denied');
+    this.code = 'ACCESS_DENIED';
+  }
+}
+
+const fail = (code) => {
+  const [message, retryable] = ERRORS[code];
+  return { ok: false, error: { code, message, retryable } };
+};
+
+const toFailure = (operation, err) => {
+  const code = CODE_ALIASES[err?.code] || err?.code;
+  if (ERRORS[code]) return fail(code);
+  // Unexpected: log only the error's type, never its message, which could hold ticket text.
+  console.error('[session resolver error]', operation, err?.name, err?.code);
+  return fail('SAVE_FAILED');
+};
+
+const realDeps = () => ({
+  store: sessionStore,
+  jobs: jobStore,
+  drafts: draftStore,
+  newId: () => crypto.randomUUID(),
+  requeue: (jobId) => enqueueAiJob(jobId),
+});
+
+/**
+ * @param {object} resolver A Forge Resolver
+ * @param {object} options
+ * @param {(context: object) => Promise<{canView: boolean, canEdit: boolean}>} options.checkTicketAccess
+ * @param {object} [options.deps] Replaceable store, jobs, drafts and id maker, for tests
+ */
+export function registerSessionResolvers(resolver, { checkTicketAccess, deps = realDeps() }) {
+  const { store, jobs, drafts, newId, requeue } = deps;
+
+  const caller = (context) => ({
+    siteId: context?.cloudId || 'default-site',
+    ticketKey: context?.extension?.issue?.key,
+    ownerAccountId: context?.accountId,
+  });
+
+  const requireEdit = async (context) => {
+    const access = await checkTicketAccess(context);
+    if (!access.canEdit) throw new AccessError();
+    return caller(context);
+  };
+
+  const view = (session) => ({ ...toView(session), clarity: clarityFor(session) });
+
+  // Loads the caller's own session for this ticket. Missing and not-yours look the same.
+  const loadOwn = async (who, sessionId) => {
+    if (typeof sessionId !== 'string' || !sessionId) throw Object.assign(new Error(), { code: 'NOT_FOUND' });
+    const session = await store.getSessionById({ sessionId, siteId: who.siteId, ownerAccountId: who.ownerAccountId });
+    if (session.ticketKey !== who.ticketKey) throw Object.assign(new Error(), { code: 'NOT_FOUND' });
+    return session;
+  };
+
+  const requireVersion = (session, version) => {
+    if (version !== session.version) throw Object.assign(new Error(), { code: 'CONFLICT' });
+  };
+
+  const save = (who, current, next) =>
+    store.updateSessionWithVersion({
+      sessionId: current.id,
+      siteId: who.siteId,
+      ownerAccountId: who.ownerAccountId,
+      expectedVersion: current.version,
+      status: next.status,
+      currentQuestionId: next.currentQuestionId,
+      clarity: clarityFor(next),
+      questions: next.questions,
+    });
+
+  // PR 1: the work is already saved when the job is recorded, so the job is saved as finished.
+  const finishedJob = (type, who, requestId, sessionId) =>
+    jobs.createSucceededJob({
+      jobId: newId(),
+      siteId: who.siteId,
+      ticketKey: who.ticketKey,
+      ownerAccountId: who.ownerAccountId,
+      type,
+      requestId,
+      input: { sessionId },
+    });
+  const questionJob = (who, requestId, sessionId) => finishedJob('question', who, requestId, sessionId);
+
+  const define = (operation, handler) =>
+    resolver.define(operation, async ({ context, payload = {} }) => {
+      try {
+        return await handler(context, payload);
+      } catch (err) {
+        return toFailure(operation, err);
+      }
+    });
+
+  const changed = (data) => ({ ok: true, data, nextRequestId: newId() });
+
+  define('panel.open', async (context) => {
+    const access = await checkTicketAccess(context);
+    if (!access.canView) throw new AccessError();
+    let session = null;
+    if (access.canEdit) {
+      const who = caller(context);
+      // The latest session in any status, so a finished session can still show its results.
+      const found = await store.findLatestSession(who);
+      if (found) session = { id: found.id, status: found.status, version: found.version };
+    }
+    return changed({ canEdit: access.canEdit, session });
+  });
+
+  define('session.start', async (context, payload) => {
+    const who = await requireEdit(context);
+    const existing = await store.findActiveOrPausedSession(who);
+    let session = existing;
+    if (existing && existing.status === SESSION_STATUS.PAUSED) {
+      session = await save(who, existing, resumeSession(existing));
+    }
+    // A session saved without its questions (an older failed save) gets them now, so Start can recover.
+    if (session && session.questions.length === 0) {
+      const questions = buildPlaceholderQuestions(newId);
+      session = await save(who, session, { ...session, questions, currentQuestionId: questions[0].id });
+    }
+    if (!session) {
+      session = await store.createSession({
+        sessionId: newId(),
+        siteId: who.siteId,
+        ticketKey: who.ticketKey,
+        ownerAccountId: who.ownerAccountId,
+        status: SESSION_STATUS.ACTIVE,
+        version: 1,
+        questions: buildPlaceholderQuestions(newId),
+      });
+    }
+    const jobId = await questionJob(who, payload.requestId, session.id);
+    return changed({ sessionId: session.id, jobId });
+  });
+
+  define('session.get', async (context, payload) => {
+    const who = await requireEdit(context);
+    return { ok: true, data: view(await loadOwn(who, payload.sessionId)) };
+  });
+
+  // Answer or skip, then move to the next open question. With none left, the session is complete.
+  const respond = (rule) => async (context, payload) => {
+    const who = await requireEdit(context);
+    const current = await loadOwn(who, payload.sessionId);
+    requireVersion(current, payload.version);
+    let next = rule(current, payload);
+    if (!next.currentQuestionId) next = finishSession(next);
+    const saved = await save(who, current, next);
+    const jobId = await questionJob(who, payload.requestId, saved.id);
+    return changed({ version: saved.version, jobId });
+  };
+
+  define('session.answer', respond((s, p) => answerQuestion(s, { questionId: p.questionId, answer: p.answer })));
+  define('session.skip', respond((s, p) => skipQuestion(s, { questionId: p.questionId })));
+
+  // Revisiting only reads the question. Nothing changes until a new answer is sent.
+  // On a finished session it is a read-only look, so the results screen can still open a skipped question.
+  define('session.revisit', async (context, payload) => {
+    const who = await requireEdit(context);
+    const current = await loadOwn(who, payload.sessionId);
+    requireVersion(current, payload.version);
+    let question;
+    let previousAnswer;
+    if (current.status === SESSION_STATUS.COMPLETE) {
+      question = current.questions.find((q) => q.id === payload.questionId);
+      if (!question) throw Object.assign(new Error(), { code: 'NOT_FOUND' });
+      previousAnswer = question.answer ?? null;
+    } else {
+      const result = revisitQuestion(current, { questionId: payload.questionId });
+      question = result.session.questions.find((q) => q.id === payload.questionId);
+      previousAnswer = result.previousAnswer;
+    }
+    return {
+      ok: true,
+      data: {
+        version: current.version,
+        question: { id: question.id, text: question.text, why: question.why },
+        previousAnswer,
+      },
+    };
+  });
+
+  define('session.pause', async (context, payload) => {
+    const who = await requireEdit(context);
+    const current = await loadOwn(who, payload.sessionId);
+    requireVersion(current, payload.version);
+    const next = pauseSession(current);
+    const saved = next === current ? current : await save(who, current, next);
+    return changed({ status: saved.status, version: saved.version });
+  });
+
+  define('session.finish', async (context, payload) => {
+    const who = await requireEdit(context);
+    const current = await loadOwn(who, payload.sessionId);
+    requireVersion(current, payload.version);
+    const next = finishSession(current);
+    const saved = next === current ? current : await save(who, current, next);
+    return changed({ status: saved.status, version: saved.version });
+  });
+
+  // The caller's draft for one session, or null if there is none yet.
+  const findDraft = async (who, sessionId) => {
+    try {
+      return await drafts.getLatestDraft({ ...who, sessionId });
+    } catch (err) {
+      if (err?.code === 'NOT_FOUND') return null;
+      throw err;
+    }
+  };
+
+  // Saves the criteria and open decisions from the caller's own session.
+  // If the session already has a draft, it is reused instead of saving another version (#168).
+  define('criteria.draft', async (context, payload) => {
+    const who = await requireEdit(context);
+    const session = await loadOwn(who, payload.sessionId);
+    if (!(await findDraft(who, session.id))) {
+      const { criteria, openDecisions } = buildPlaceholderDraft(session);
+      await drafts.saveDraft({
+        draftId: newId(),
+        siteId: who.siteId,
+        ticketKey: who.ticketKey,
+        sessionId: session.id,
+        ownerAccountId: who.ownerAccountId,
+        criteria,
+        openDecisions,
+      });
+    }
+    const jobId = await finishedJob('criteria_draft', who, payload.requestId, session.id);
+    return changed({ jobId });
+  });
+
+  // The caller's own draft for the session on screen: the `sessionId` sent, or else their latest session.
+  // People who can only view the ticket have no draft to see.
+  define('criteria.getDraft', async (context, payload) => {
+    const access = await checkTicketAccess(context);
+    if (!access.canView) throw new AccessError();
+    if (!access.canEdit) throw Object.assign(new Error(), { code: 'NOT_FOUND' });
+    const who = caller(context);
+    let sessionId = typeof payload.sessionId === 'string' && payload.sessionId ? payload.sessionId : null;
+    if (sessionId) {
+      sessionId = (await loadOwn(who, sessionId)).id;
+    } else {
+      const latest = await store.findLatestSession(who);
+      if (!latest) throw Object.assign(new Error(), { code: 'NOT_FOUND' });
+      sessionId = latest.id;
+    }
+    const draft = await findDraft(who, sessionId);
+    if (!draft) throw Object.assign(new Error(), { code: 'NOT_FOUND' });
+    return {
+      ok: true,
+      data: {
+        version: draft.version,
+        sessionId: draft.sessionId,
+        criteria: draft.criteria,
+        openDecisions: draft.openDecisions,
+      },
+    };
+  });
+
+  define('job.status', async (context, payload) => {
+    const who = await requireEdit(context);
+    if (typeof payload.jobId !== 'string' || !payload.jobId) throw Object.assign(new Error(), { code: 'NOT_FOUND' });
+    let job = await jobs.getJob({ jobId: payload.jobId, ...who });
+    // A job still running long after its deadline was lost (for example, the worker stopped).
+    // Its outcome is unknown, so it becomes unconfirmed and is not retried automatically (#77).
+    if (job.state === 'running' && job.runningSeconds * 1000 > STUCK_AFTER_MS) {
+      if (jobs.finishJob) await jobs.finishJob({ jobId: job.jobId, state: 'unconfirmed', errorCode: 'AI_UNCONFIRMED' });
+      job = { ...job, state: 'unconfirmed', errorCode: 'AI_UNCONFIRMED' };
+    }
+    // A job still queued long after it was saved may never have reached the queue. Queue it again:
+    // the worker claims each job only once, so this can't run it twice.
+    if (job.state === 'queued' && job.ageSeconds * 1000 > REQUEUE_AFTER_MS && requeue) {
+      try {
+        await requeue(job.jobId);
+      } catch (err) {
+        console.warn('[job.status] could not queue the job again', err?.name);
+      }
+    }
+    const data = { jobId: job.jobId, state: job.state, result: job.result };
+    if (job.state === 'failed' || job.state === 'unconfirmed') data.error = jobError(job.errorCode);
+    return { ok: true, data };
+  });
+}

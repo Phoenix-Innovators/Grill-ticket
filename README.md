@@ -5,7 +5,7 @@ Grill Lab helps the team turn unclear Jira tickets into clear requirements and u
 - **Grill My Ticket:** asks clarifying questions and drafts acceptance criteria. A user with ticket edit access reviews and approves the criteria before they are shared.
 - **Context Lab:** uses those approved criteria, team documents, and code to suggest next steps and ways to check the work.
 
-**Current status:** planning documents are ready for team review. The app has not been built or tested.
+**Current status:** product docs are in `docs/`. The Forge app in `grill-lab/` is under active development: v1 Grill session UI, Jira read (`asUser()`), Forge SQL migrations, and CI on pull requests. See [grill-lab/README.md](grill-lab/README.md) for setup and the v1 release flow.
 
 ## How we work
 
