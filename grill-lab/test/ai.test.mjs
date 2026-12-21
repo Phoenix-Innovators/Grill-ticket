@@ -149,7 +149,7 @@ function modelAnswer(content, finishReason = 'stop') {
     return {
         status: 200,
         ok: true,
-        json: async () => ({ choices: [{ message: { content }, finish_reason: finishReason }] }),
+        text: async () => JSON.stringify({ choices: [{ message: { content }, finish_reason: finishReason }] }),
     };
 }
 

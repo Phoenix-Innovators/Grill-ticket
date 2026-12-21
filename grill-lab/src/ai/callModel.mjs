@@ -11,6 +11,7 @@ function withTimeout(promise, ms) {
 
 export async function callModel({ instructions, request, apiKey, fetchFn, timeoutMs = TIMEOUT_MS }) {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+        const deadline = Date.now() + timeoutMs;
         let response;
         try {
             response = await withTimeout(fetchFn(PROVIDER_URL, {
@@ -41,9 +42,16 @@ export async function callModel({ instructions, request, apiKey, fetchFn, timeou
             continue;
         }
 
+        let bodyText;
+        try {
+            bodyText = await withTimeout(response.text(), deadline - Date.now());
+        } catch {
+            return { ok: false, code: 'AI_UNCONFIRMED' };
+        }
+
         let data;
         try {
-            data = await response.json();
+            data = JSON.parse(bodyText);
         } catch {
             continue;
         }
