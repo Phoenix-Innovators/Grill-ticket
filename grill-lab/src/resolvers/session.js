@@ -124,7 +124,14 @@ export function registerSessionResolvers(resolver, { checkTicketAccess, deps = r
   // Loads the caller's own session for this ticket. Missing and not-yours look the same.
   const loadOwn = async (who, sessionId) => {
     if (typeof sessionId !== 'string' || !sessionId) throw Object.assign(new Error(), { code: 'NOT_FOUND' });
-    const session = await store.getSessionById({ sessionId, siteId: who.siteId, ownerAccountId: who.ownerAccountId });
+    
+    const session = await store.getSessionById({
+      sessionId,
+      siteId: who.siteId,
+      ticketKey: who.ticketKey,
+      ownerAccountId: who.ownerAccountId
+    });
+
     if (session.ticketKey !== who.ticketKey) throw Object.assign(new Error(), { code: 'NOT_FOUND' });
     return session;
   };
@@ -137,6 +144,7 @@ export function registerSessionResolvers(resolver, { checkTicketAccess, deps = r
     store.updateSessionWithVersion({
       sessionId: current.id,
       siteId: who.siteId,
+       ticketKey: who.ticketKey,
       ownerAccountId: who.ownerAccountId,
       expectedVersion: current.version,
       status: next.status,

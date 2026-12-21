@@ -8,35 +8,101 @@ const createFakeStore = () => {
   const sessions = new Map();
   const notFound = () => Object.assign(new Error('Session not found'), { code: 'NOT_FOUND' });
   const copy = (s) => JSON.parse(JSON.stringify(s));
+
+
+  // SEC-04: Mirror database session lifecycle restrictions.
+  const isAvailable = (session) => {
+    if (!session || session.deletedAt !== null) {
+      return false;
+    }
+
+    if (session.expiresAt === null) {
+      return true;
+    }
+
+    const expiresAt = new Date(session.expiresAt).getTime();
+
+    return Number.isFinite(expiresAt) &&
+      expiresAt > Date.now();
+  };
+
+
   return {
     sessions,
     async findActiveOrPausedSession({ siteId, ticketKey, ownerAccountId }) {
-      const found = [...sessions.values()].find((s) => s.siteId === siteId && s.ticketKey === ticketKey
-        && s.ownerAccountId === ownerAccountId && ['active', 'paused'].includes(s.status));
+      
+      const found = [...sessions.values()].find((s) =>
+        isAvailable(s) &&
+        s.siteId === siteId &&
+        s.ticketKey === ticketKey &&
+        s.ownerAccountId === ownerAccountId &&
+        ['active', 'paused'].includes(s.status)
+      );
+
       return found ? copy(found) : null;
     },
     async findLatestSession({ siteId, ticketKey, ownerAccountId }) {
-      const mine = [...sessions.values()].filter((s) => s.siteId === siteId && s.ticketKey === ticketKey
-        && s.ownerAccountId === ownerAccountId);
+     
+      const mine = [...sessions.values()].filter((s) =>
+        isAvailable(s) &&
+        s.siteId === siteId &&
+        s.ticketKey === ticketKey &&
+        s.ownerAccountId === ownerAccountId
+      );
+
       return mine.length ? copy(mine[mine.length - 1]) : null;
     },
-    async getSessionById({ sessionId, siteId, ownerAccountId }) {
+    
+    async getSessionById({ sessionId, siteId, ticketKey, ownerAccountId }) {
       const s = sessions.get(sessionId);
-      if (!s || s.siteId !== siteId || s.ownerAccountId !== ownerAccountId) throw notFound();
+
+      
+      if (
+        !isAvailable(s) ||
+        s.siteId !== siteId ||
+        s.ticketKey !== ticketKey ||
+        s.ownerAccountId !== ownerAccountId
+      ) {
+        throw notFound();
+      }
+
       return copy(s);
     },
+
     async createSession(session) {
       const questions = session.questions || [];
-      sessions.set(session.sessionId, {
+      sessions.set(session.sessionId, { 
+        deletedAt: null,
+        expiresAt: null,
         id: session.sessionId, siteId: session.siteId, ticketKey: session.ticketKey,
         ownerAccountId: session.ownerAccountId, status: session.status, version: session.version ?? 1,
         currentQuestionId: questions[0]?.id ?? null, clarity: {}, questions,
       });
       return copy(sessions.get(session.sessionId));
     },
-    async updateSessionWithVersion({ sessionId, siteId, ownerAccountId, expectedVersion, status, currentQuestionId, clarity, questions }) {
+   
+    async updateSessionWithVersion({
+      sessionId,
+      siteId,
+      ticketKey,
+      ownerAccountId,
+      expectedVersion,
+      status,
+      currentQuestionId,
+      clarity,
+      questions
+    }) {
       const s = sessions.get(sessionId);
-      if (!s || s.siteId !== siteId || s.ownerAccountId !== ownerAccountId) throw notFound();
+
+      if (
+       !isAvailable(s) ||
+        s.siteId !== siteId ||
+        s.ticketKey !== ticketKey ||
+        s.ownerAccountId !== ownerAccountId
+      ) {
+        throw notFound();
+      }
+
       if (s.version !== expectedVersion) throw Object.assign(new Error('conflict'), { code: 'CONFLICT' });
       Object.assign(s, { status, currentQuestionId, clarity, version: expectedVersion + 1 });
       if (questions) s.questions = questions;
@@ -374,6 +440,8 @@ test('start recovers a session that was saved without its questions', async () =
   const { as, store } = setup();
   const call = as('alice');
   store.sessions.set('broken', {
+    deletedAt: null,
+    expiresAt: null,
     id: 'broken', siteId: 'site-1', ticketKey: 'PI-1', ownerAccountId: 'alice', status: 'active',
     version: 1, currentQuestionId: 'missing', clarity: {}, questions: [],
   });
@@ -526,4 +594,173 @@ test('denies session start when permission response is missing', async () => {
   assert.equal(result.ok, false);
   assert.equal(result.error.code, 'ACCESS_DENIED');
   assert.equal(store.sessions.size, 0);
+});
+
+
+
+// SEC-04: Expired sessions must not expose private content.
+test('owner cannot retrieve an expired session', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+
+  const started = await call('session.start', {
+    requestId: 'r1',
+  });
+
+  assert.equal(started.ok, true);
+
+  const sessionId = started.data.sessionId;
+
+  store.sessions.get(sessionId).expiresAt =
+    new Date(Date.now() - 60000).toISOString();
+
+  const result = await call('session.get', {
+    sessionId,
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'NOT_FOUND');
+  assert.equal(result.data, undefined);
+});
+
+
+
+// SEC-04: Deleted sessions must not expose private content.
+test('owner cannot retrieve a deleted session', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+  const { started } = await startSession(call);
+  const sessionId = started.data.sessionId;
+
+  store.sessions.get(sessionId).deletedAt =
+    new Date().toISOString();
+
+  const result = await call('session.get', { sessionId });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'NOT_FOUND');
+  assert.equal(result.data, undefined);
+});
+
+test('owner cannot modify an expired session', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+  const { started, view } = await startSession(call);
+  const sessionId = started.data.sessionId;
+
+  store.sessions.get(sessionId).expiresAt =
+    new Date(Date.now() - 60000).toISOString();
+
+  const before = JSON.stringify(store.sessions.get(sessionId));
+
+  const result = await call('session.answer', {
+    sessionId,
+    questionId: view.question.id,
+    answer: 'Unauthorized change',
+    version: view.version
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'NOT_FOUND');
+  assert.equal(JSON.stringify(store.sessions.get(sessionId)), before);
+});
+
+test('owner cannot modify a deleted session', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+  const { started, view } = await startSession(call);
+  const sessionId = started.data.sessionId;
+
+  store.sessions.get(sessionId).deletedAt =
+    new Date().toISOString();
+
+  const before = JSON.stringify(store.sessions.get(sessionId));
+
+  const result = await call('session.answer', {
+    sessionId,
+    questionId: view.question.id,
+    answer: 'Unauthorized change',
+    version: view.version
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'NOT_FOUND');
+  assert.equal(JSON.stringify(store.sessions.get(sessionId)), before);
+});
+
+test('panel does not expose an expired session', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+  const { started } = await startSession(call);
+
+  store.sessions.get(started.data.sessionId).expiresAt =
+    new Date(Date.now() - 60000).toISOString();
+
+  const result = await call('panel.open');
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.session, null);
+});
+
+test('panel does not expose a deleted session', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+  const { started } = await startSession(call);
+
+  store.sessions.get(started.data.sessionId).deletedAt =
+    new Date().toISOString();
+
+  const result = await call('panel.open');
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.session, null);
+});
+
+test('starting after expiration creates a new session', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+  const { started } = await startSession(call);
+  const oldId = started.data.sessionId;
+
+  store.sessions.get(oldId).expiresAt =
+    new Date(Date.now() - 60000).toISOString();
+
+  const result = await call('session.start', {
+    requestId: 'r2'
+  });
+
+  assert.equal(result.ok, true);
+  assert.notEqual(result.data.sessionId, oldId);
+});
+
+test('starting after deletion creates a new session', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+  const { started } = await startSession(call);
+  const oldId = started.data.sessionId;
+
+  store.sessions.get(oldId).deletedAt =
+    new Date().toISOString();
+
+  const result = await call('session.start', {
+    requestId: 'r2'
+  });
+
+  assert.equal(result.ok, true);
+  assert.notEqual(result.data.sessionId, oldId);
+});
+
+test('owner can retrieve a session with a future expiration date', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+  const { started } = await startSession(call);
+  const sessionId = started.data.sessionId;
+
+  store.sessions.get(sessionId).expiresAt =
+    new Date(Date.now() + 3600000).toISOString();
+
+  const result = await call('session.get', { sessionId });
+
+  assert.equal(result.ok, true);
+  assert.ok(result.data.question);
 });
