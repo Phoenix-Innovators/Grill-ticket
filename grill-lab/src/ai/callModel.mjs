@@ -56,7 +56,7 @@ export async function callModel({ instructions, request, apiKey, fetchFn, timeou
             continue;
         }
 
-        const choice = data.choices && data.choices[0];
+        const choice = data && data.choices && data.choices[0];
         const badEndings = ['length', 'content_filter', 'error'];
         if (!choice || !choice.message || badEndings.includes(choice.finish_reason)) {
             continue;

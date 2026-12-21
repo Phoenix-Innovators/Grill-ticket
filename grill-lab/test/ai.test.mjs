@@ -215,6 +215,14 @@ test('callModel: two bad replies return AI_FAILED after exactly 2 calls', async 
     assert.equal(fake.calls.length, 2);
 });
 
+test('callModel: a null reply body is retried, not a crash', async () => {
+    const nullBody = { status: 200, ok: true, text: async () => 'null' };
+    const fake = fakeFetch([nullBody, nullBody]);
+    const result = await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', fetchFn: fake.fetchFn });
+    assert.deepEqual(result, { ok: false, code: 'AI_FAILED' });
+    assert.equal(fake.calls.length, 2);
+});
+
 test('callModel: a cut-off reply is retried', async () => {
     const fake = fakeFetch([modelAnswer(JSON.stringify(goodReply), 'length'), modelAnswer(JSON.stringify(goodReply))]);
     const result = await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', fetchFn: fake.fetchFn });
