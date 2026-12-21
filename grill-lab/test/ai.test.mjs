@@ -247,6 +247,13 @@ test('callModel: refuses redirects on the provider request', async () => {
     assert.equal(fake.calls[0].options.redirect, 'error');
 });
 
+test('callModel: a wrong key (401) returns AI_FAILED without a second try', async () => {
+    const fake = fakeFetch([{ status: 401, ok: false }, modelAnswer(JSON.stringify(goodReply))]);
+    const result = await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', fetchFn: fake.fetchFn });
+    assert.deepEqual(result, { ok: false, code: 'AI_FAILED' });
+    assert.equal(fake.calls.length, 1);
+});
+
 test('callModel: a cut-off reply is retried', async () => {
     const fake = fakeFetch([modelAnswer(JSON.stringify(goodReply), 'length'), modelAnswer(JSON.stringify(goodReply))]);
     const result = await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', fetchFn: fake.fetchFn });

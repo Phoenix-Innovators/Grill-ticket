@@ -39,6 +39,9 @@ export async function callModel({ instructions, request, apiKey, fetchFn, timeou
         if (response.status === 429) {
             return { ok: false, code: 'AI_LIMIT_REACHED' };
         }
+        if (response.status === 400 || response.status === 401 || response.status === 403) {
+            return { ok: false, code: 'AI_FAILED' };
+        }
         if (!response.ok) {
             continue;
         }
