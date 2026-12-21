@@ -2,28 +2,52 @@
 // A stand-in until the shared helper from SEC-04 (#64) exists. It fails closed:
 // if access can't be confirmed, the user is treated as having none.
 
-const ISSUE_KEY = /^[A-Z][A-Z0-9_]*-\d+$/;
 
-/**
- * @returns {(context: object) => Promise<{canView: boolean, canEdit: boolean}>}
- */
+// SEC-04 (#64): shared ticket authorization adapter.
+// Uses the current user's Jira access and fails closed
+// when permissions cannot be confirmed.
+
+import {
+  createIssuePermissionChecker
+} from '../permissions/issuePermissions.mjs';
+
 export function createTicketAccessChecker(api, route) {
+  const canEditIssue = createIssuePermissionChecker(api, route);
+
   return async function checkTicketAccess(context) {
-    const issueKey = context?.extension?.issue?.key;
-    if (!context?.accountId || typeof issueKey !== 'string' || !ISSUE_KEY.test(issueKey)) {
-      return { canView: false, canEdit: false };
-    }
     try {
-      const response = await api.asUser().requestJira(
-        route`/rest/api/3/mypermissions?issueKey=${issueKey}&permissions=BROWSE_PROJECTS,EDIT_ISSUES`,
-      );
-      if (!response.ok) return { canView: false, canEdit: false };
-      const { permissions } = await response.json();
-      const canView = permissions?.BROWSE_PROJECTS?.havePermission === true;
-      const canEdit = canView && permissions?.EDIT_ISSUES?.havePermission === true;
-      return { canView, canEdit };
+      const result = await canEditIssue(context);
+
+      if (
+        result?.ok === true &&
+        result?.data?.canEdit === true
+      ) {
+        return {
+          canView: true,
+          canEdit: true
+        };
+      }
+
+      if (
+        result?.ok === false &&
+        result?.error?.code === 'NOT_ALLOWED'
+      ) {
+        return {
+          canView: true,
+          canEdit: false
+        };
+      }
+
+      return {
+        canView: false,
+        canEdit: false
+      };
     } catch {
-      return { canView: false, canEdit: false };
+      return {
+        canView: false,
+        canEdit: false
+      };
     }
   };
 }
+
