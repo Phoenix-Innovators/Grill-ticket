@@ -152,6 +152,17 @@ test('checkReply: a criteriaStatus that does not match the request fails', () =>
     assert.deepEqual(result, { ok: false, code: 'AI_FAILED' });
 });
 
+test('checkReply: a request without a sources list fails', () => {
+    const result = checkReply(JSON.stringify(goodReply), { ...request, sources: undefined });
+    assert.deepEqual(result, { ok: false, code: 'AI_FAILED' });
+});
+
+test('checkReply: a request source without string text fails', () => {
+    const badRequest = { ...request, sources: [{ id: 'ticket-1', content: 'Add a login page.' }] };
+    const result = checkReply(JSON.stringify(goodReply), badRequest);
+    assert.deepEqual(result, { ok: false, code: 'AI_FAILED' });
+});
+
 function modelAnswer(content, finishReason = 'stop') {
     return {
         status: 200,

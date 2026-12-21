@@ -22,12 +22,16 @@ export function checkReply(replyText, request) {
         return { ok: false, code: 'AI_FAILED' };
     }
 
+    if (!Array.isArray(request.sources)) {
+        return { ok: false, code: 'AI_FAILED' };
+    }
+
     for (const source of reply.sources) {
         const sent = request.sources.find((s) => s.id === source.id);
         if (!sent) {
             return { ok: false, code: 'AI_FAILED' };
         }
-        if (source.excerpt && !sent.text.includes(source.excerpt)) {
+        if (source.excerpt && (typeof sent.text !== 'string' || !sent.text.includes(source.excerpt))) {
             return { ok: false, code: 'AI_FAILED' };
         }
     }
