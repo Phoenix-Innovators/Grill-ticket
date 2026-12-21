@@ -6,7 +6,7 @@ import { MAX_TEXT_CHARS, MODEL, BACKUP_MODELS } from '../src/ai/settings.mjs';
 
 const request = {
     profile: 'clarification',
-    type: 'question',
+    requestedType: 'question',
     sources: [{ id: 'ticket-1', text: 'Add a login page. Users sign in with email and password.' }],
 };
 
@@ -71,7 +71,7 @@ test('checkReply: a reply with an unknown field fails', () => {
 
 test('checkReply: a reply of a different type than requested fails', () => {
     const otherRequest = structuredClone(request);
-    otherRequest.type = 'follow_up';
+    otherRequest.requestedType = 'follow_up';
     const result = checkReply(JSON.stringify(goodReply), otherRequest);
     assert.deepEqual(result, { ok: false, code: 'AI_FAILED' });
 });
@@ -128,7 +128,7 @@ test('checkReply: a statement and a source with the same id fail', () => {
 test('checkReply: a criteriaStatus that does not match the request fails', () => {
     const guidanceRequest = {
         profile: 'technical_analysis',
-        type: 'guidance',
+        requestedType: 'guidance',
         sources: [{ id: 'code-1', text: 'Made-up export function listRows() {}' }],
         criteriaStatus: 'approved',
     };

@@ -18,7 +18,7 @@ export function checkReply(replyText, request) {
     if (!validateShape(reply)) {
         return { ok: false, code: 'AI_FAILED' };
     }
-    if (reply.profile !== request.profile || reply.type !== request.type) {
+    if (reply.profile !== request.profile || reply.type !== request.requestedType) {
         return { ok: false, code: 'AI_FAILED' };
     }
 
