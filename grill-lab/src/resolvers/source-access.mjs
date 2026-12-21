@@ -8,6 +8,12 @@ function accessDenied() {
   return failure('ACCESS_DENIED', 'Jira issue access could not be confirmed.');
 }
 
+// #162: the user hasn't allowed Grill Lab to access Jira as them yet. Consent is per user,
+// not per ticket, so this says nothing about whether a ticket exists.
+function notConnected() {
+  return failure('NOT_CONNECTED', 'Allow Grill Lab to access Jira to continue.');
+}
+
 function unavailable() {
   return failure('SOURCE_UNAVAILABLE', 'The Jira issue could not be read. Try again.', true);
 }
@@ -73,8 +79,8 @@ export function createJiraIssueReader(api, route) {
       }
       return { ok: true, data: normalizeIssue(await response.json()) };
     } catch (error) {
-      // Forge can throw for a missing user grant instead of returning a 401.
-      return error?.name === 'NEEDS_AUTHENTICATION_ERR' ? accessDenied() : unavailable();
+      // Forge throws for a missing user grant (#162): Jira isn't connected for this user yet.
+      return error?.name === 'NEEDS_AUTHENTICATION_ERR' ? notConnected() : unavailable();
     }
   };
 }

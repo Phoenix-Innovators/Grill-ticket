@@ -76,11 +76,16 @@ test('denied and missing issues share a redacted result without any elevated fal
   }
 });
 
-test('an absent Forge user grant is treated as denied', async () => {
+test('an absent Forge user grant returns NOT_CONNECTED with no ticket details (#162)', async () => {
   const { read, calls } = setup(() => {
     throw Object.assign(new Error('Private grant detail'), { name: 'NEEDS_AUTHENTICATION_ERR' });
   });
-  assert.deepEqual(await read(context), denied);
+  const result = await read(context);
+  assert.deepEqual(result, {
+    ok: false,
+    error: { code: 'NOT_CONNECTED', message: 'Allow Grill Lab to access Jira to continue.', retryable: false },
+  });
+  assert.doesNotMatch(JSON.stringify(result), /Private|TEST-1/);
   assert.deepEqual(calls.map(([method]) => method), ['asUser', 'requestJira']);
 });
 

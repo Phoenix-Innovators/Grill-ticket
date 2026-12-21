@@ -9,6 +9,7 @@ const messages = new Map([
   ['CONFLICT', 'Your session changed. Reload to continue.'],
   ['INVALID_INPUT', 'Check your input and try again.'],
   ['NOT_ALLOWED', 'You do not have access to this operation.'],
+  ['NOT_CONNECTED', 'Allow Grill Lab to access Jira to continue.'],
   ['NOT_FOUND', 'The requested item could not be found.'],
   ['SAVE_FAILED', 'Your changes could not be saved.'],
   ['SOURCE_UNAVAILABLE', 'The ticket could not be read.'],
