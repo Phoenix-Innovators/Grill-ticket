@@ -1,10 +1,13 @@
 import { MODEL, BACKUP_MODELS, PROVIDER_URL, TIMEOUT_MS, MAX_ATTEMPTS, MAX_REPLY_TOKENS } from './settings.mjs';
 import { checkReply } from './checkReply.mjs';
 
-function withTimeout(promise, ms) {
+function withTimeout(promise, ms, controller) {
     let timer;
     const timeout = new Promise((resolve, reject) => {
-        timer = setTimeout(() => reject(new Error('timeout')), ms);
+        timer = setTimeout(() => {
+            controller.abort();
+            reject(new Error('timeout'));
+        }, ms);
     });
     return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
@@ -12,11 +15,13 @@ function withTimeout(promise, ms) {
 export async function callModel({ instructions, request, apiKey, fetchFn, timeoutMs = TIMEOUT_MS }) {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         const deadline = Date.now() + timeoutMs;
+        const controller = new AbortController();
         let response;
         try {
             response = await withTimeout(fetchFn(PROVIDER_URL, {
                 method: 'POST',
                 redirect: 'error',
+                signal: controller.signal,
                 headers: {
                     Authorization: `Bearer ${apiKey}`,
                     'Content-Type': 'application/json',
@@ -31,7 +36,7 @@ export async function callModel({ instructions, request, apiKey, fetchFn, timeou
                         { role: 'user', content: JSON.stringify(request) },
                     ],
                 }),
-            }), timeoutMs);
+            }), timeoutMs, controller);
         } catch {
             return { ok: false, code: 'AI_UNCONFIRMED' };
         }
@@ -51,7 +56,7 @@ export async function callModel({ instructions, request, apiKey, fetchFn, timeou
 
         let bodyText;
         try {
-            bodyText = await withTimeout(response.text(), deadline - Date.now());
+            bodyText = await withTimeout(response.text(), deadline - Date.now(), controller);
         } catch {
             return { ok: false, code: 'AI_UNCONFIRMED' };
         }

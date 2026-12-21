@@ -265,6 +265,12 @@ test('callModel: a 408 or 504 returns AI_UNCONFIRMED without a second try', asyn
     }
 });
 
+test('callModel: a timeout cancels the request', async () => {
+    const fake = fakeFetch([new Promise(() => {})]);
+    await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', fetchFn: fake.fetchFn, timeoutMs: 5 });
+    assert.equal(fake.calls[0].options.signal.aborted, true);
+});
+
 test('callModel: a cut-off reply is retried', async () => {
     const fake = fakeFetch([modelAnswer(JSON.stringify(goodReply), 'length'), modelAnswer(JSON.stringify(goodReply))]);
     const result = await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', fetchFn: fake.fetchFn });
