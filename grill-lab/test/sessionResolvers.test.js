@@ -433,3 +433,97 @@ test('after a session is complete, start begins a new one', async () => {
   assert.equal(store.sessions.size, 2);
   assert.equal((await call('panel.open')).data.session.id, started.data.sessionId);
 });
+
+// SEC-04: Trusted caller identity validation.
+
+test('denies session start when site identity is missing', async () => {
+  const { handlers, store } = setup();
+
+  const result = await handlers['session.start']({
+    context: {
+      accountId: 'alice',
+      extension: { issue: { key: 'PI-1' } }
+    },
+    payload: { requestId: 'r1' }
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'ACCESS_DENIED');
+  assert.equal(store.sessions.size, 0);
+});
+
+test('denies session start when account identity is missing', async () => {
+  const { handlers, store } = setup();
+
+  const result = await handlers['session.start']({
+    context: {
+      cloudId: 'site-1',
+      extension: { issue: { key: 'PI-1' } }
+    },
+    payload: { requestId: 'r1' }
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'ACCESS_DENIED');
+  assert.equal(store.sessions.size, 0);
+});
+
+test('denies session start when ticket identity is invalid', async () => {
+  const { as, store } = setup();
+
+  const result = await as('alice', 'bad key')(
+    'session.start',
+    { requestId: 'r1' }
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'ACCESS_DENIED');
+  assert.equal(store.sessions.size, 0);
+});
+
+test('denies panel access when site identity is missing', async () => {
+  const { handlers } = setup();
+
+  const result = await handlers['panel.open']({
+    context: {
+      accountId: 'alice',
+      extension: { issue: { key: 'PI-1' } }
+    }
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'ACCESS_DENIED');
+});
+
+test('denies session start when permissions are not explicit booleans', async () => {
+  const { as, store } = setup({
+    access: {
+      canView: true,
+      canEdit: 'true'
+    }
+  });
+
+  const result = await as('alice')(
+    'session.start',
+    { requestId: 'r1' }
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'ACCESS_DENIED');
+  assert.equal(store.sessions.size, 0);
+});
+
+test('denies session start when permission response is missing', async () => {
+  const { as, store } = setup({
+    access: null
+  });
+
+  const result = await as('alice')(
+    'session.start',
+    { requestId: 'r1' }
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'ACCESS_DENIED');
+  assert.equal(store.sessions.size, 0);
+});

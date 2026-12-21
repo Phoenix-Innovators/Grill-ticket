@@ -77,17 +77,47 @@ const realDeps = () => ({
 export function registerSessionResolvers(resolver, { checkTicketAccess, deps = realDeps() }) {
   const { store, jobs, drafts, newId, requeue } = deps;
 
-  const caller = (context) => ({
-    siteId: context?.cloudId || 'default-site',
-    ticketKey: context?.extension?.issue?.key,
-    ownerAccountId: context?.accountId,
-  });
+ 
+  // SEC-04: derive caller identity only from trusted Forge context.
+  const caller = (context) => {
+    const siteId = context?.cloudId;
+    const ticketKey = context?.extension?.issue?.key;
+    const ownerAccountId = context?.accountId;
 
-  const requireEdit = async (context) => {
-    const access = await checkTicketAccess(context);
-    if (!access.canEdit) throw new AccessError();
-    return caller(context);
+    if (
+      typeof siteId !== 'string' ||
+      !siteId.trim() ||
+      typeof ownerAccountId !== 'string' ||
+      !ownerAccountId.trim() ||
+      typeof ticketKey !== 'string' ||
+      !/^[A-Z][A-Z0-9_]*-\d+$/.test(ticketKey)
+    ) {
+      throw new AccessError();
+    }
+
+    return {
+      siteId,
+      ticketKey,
+      ownerAccountId
+    };
   };
+
+
+ 
+  const requireEdit = async (context) => {
+    const who = caller(context);
+    const access = await checkTicketAccess(context);
+
+    if (
+      access?.canView !== true ||
+      access?.canEdit !== true
+    ) {
+      throw new AccessError();
+    }
+
+    return who;
+  };
+
 
   const view = (session) => ({ ...toView(session), clarity: clarityFor(session) });
 
@@ -139,18 +169,35 @@ export function registerSessionResolvers(resolver, { checkTicketAccess, deps = r
 
   const changed = (data) => ({ ok: true, data, nextRequestId: newId() });
 
+  
   define('panel.open', async (context) => {
+    const who = caller(context);
     const access = await checkTicketAccess(context);
-    if (!access.canView) throw new AccessError();
-    let session = null;
-    if (access.canEdit) {
-      const who = caller(context);
-      // The latest session in any status, so a finished session can still show its results.
-      const found = await store.findLatestSession(who);
-      if (found) session = { id: found.id, status: found.status, version: found.version };
+
+    if (access?.canView !== true) {
+      throw new AccessError();
     }
-    return changed({ canEdit: access.canEdit, session });
+
+    let session = null;
+
+    if (access.canEdit === true) {
+      const found = await store.findLatestSession(who);
+
+      if (found) {
+        session = {
+          id: found.id,
+          status: found.status,
+          version: found.version
+        };
+      }
+    }
+
+    return changed({
+      canEdit: access.canEdit === true,
+      session
+    });
   });
+
 
   define('session.start', async (context, payload) => {
     const who = await requireEdit(context);
@@ -256,8 +303,12 @@ export function registerSessionResolvers(resolver, { checkTicketAccess, deps = r
 
   // Saves the criteria and open decisions from the caller's own session.
   // If the session already has a draft, it is reused instead of saving another version (#168).
+ 
+  
   define('criteria.draft', async (context, payload) => {
     const who = await requireEdit(context);
+
+
     const session = await loadOwn(who, payload.sessionId);
     if (!(await findDraft(who, session.id))) {
       const { criteria, openDecisions } = buildPlaceholderDraft(session);
@@ -277,11 +328,21 @@ export function registerSessionResolvers(resolver, { checkTicketAccess, deps = r
 
   // The caller's own draft for the session on screen: the `sessionId` sent, or else their latest session.
   // People who can only view the ticket have no draft to see.
+  
   define('criteria.getDraft', async (context, payload) => {
-    const access = await checkTicketAccess(context);
-    if (!access.canView) throw new AccessError();
-    if (!access.canEdit) throw Object.assign(new Error(), { code: 'NOT_FOUND' });
     const who = caller(context);
+    const access = await checkTicketAccess(context);
+
+    if (access?.canView !== true) {
+      throw new AccessError();
+    }
+
+    if (access?.canEdit !== true) {
+      throw Object.assign(new Error(), {
+        code: 'NOT_FOUND'
+      });
+    }
+
     let sessionId = typeof payload.sessionId === 'string' && payload.sessionId ? payload.sessionId : null;
     if (sessionId) {
       sessionId = (await loadOwn(who, sessionId)).id;
