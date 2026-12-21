@@ -124,7 +124,7 @@ const createFakeJobs = () => {
       if (!j || j.siteId !== siteId || j.ticketKey !== ticketKey || j.ownerAccountId !== ownerAccountId) {
         throw Object.assign(new Error('Job not found'), { code: 'NOT_FOUND' });
       }
-      return { jobId: j.jobId, state: j.state, result: j.result };
+      return { jobId: j.jobId, sessionId: j.input?.sessionId, state: j.state, result: j.result };
     },
   };
 };
@@ -148,7 +148,13 @@ const createFakeDrafts = () => {
 };
 
 // Registers the resolvers on a fake Forge Resolver and returns a caller for each user.
-const setup = ({ access = { canView: true, canEdit: true } } = {}) => {
+// Keep the production guard wired by default so legacy tests still exercise the
+// current authorization path. Explicit null disables a dependency for negative tests.
+const setup = ({
+  access = { canView: true, canEdit: true },
+  canEditIssue,
+  revalidateSources,
+} = {}) => {
   const handlers = {};
   const resolver = { define: (name, fn) => { handlers[name] = fn; } };
   const store = createFakeStore();
@@ -156,8 +162,24 @@ const setup = ({ access = { canView: true, canEdit: true } } = {}) => {
   const drafts = createFakeDrafts();
   let counter = 0;
   const accessFor = typeof access === 'function' ? access : () => access;
+  const defaultCanEditIssue = async (context) => {
+    const result = accessFor(context.accountId);
+    if (result?.canView === true && result?.canEdit === true) {
+      return { ok: true, data: { canEdit: true } };
+    }
+    if (result?.canView === true && result?.canEdit === false) {
+      return { ok: false, error: { code: 'NOT_ALLOWED' } };
+    }
+    return { ok: false, error: { code: 'ACCESS_DENIED' } };
+  };
+  const defaultRevalidateSources = async () => ({
+    ok: true,
+    data: { allSourcesVerified: true },
+  });
   registerSessionResolvers(resolver, {
     checkTicketAccess: async (context) => accessFor(context.accountId),
+    canEditIssue: canEditIssue === undefined ? defaultCanEditIssue : canEditIssue,
+    revalidateSources: revalidateSources === undefined ? defaultRevalidateSources : revalidateSources,
     deps: { store, jobs, drafts, newId: () => `id-${(counter += 1)}` },
   });
   const as = (accountId, issueKey = 'PI-1') => (operation, payload) =>
@@ -170,6 +192,7 @@ const startSession = async (call) => {
   const started = await call('session.start', { requestId: 'r1' });
   assert.equal(started.ok, true);
   const view = await call('session.get', { sessionId: started.data.sessionId });
+  assert.equal(view.ok, true, `session.get failed: ${JSON.stringify(view.error)}`);
   return { started, view: view.data };
 };
 
@@ -763,4 +786,228 @@ test('owner can retrieve a session with a future expiration date', async () => {
 
   assert.equal(result.ok, true);
   assert.ok(result.data.question);
+});
+
+// SEC-04: runtime restricted-source revalidation and protected draft/job access.
+
+const securedSetup = ({ permission = { ok: true, data: { canEdit: true } }, revalidateSources } = {}) => {
+  let canEditIssueCalls = 0;
+  let sourceChecks = 0;
+  const canEditIssue = async () => {
+    canEditIssueCalls += 1;
+    return typeof permission === 'function' ? permission() : permission;
+  };
+  const revalidator = revalidateSources || (async () => {
+    sourceChecks += 1;
+    return { ok: true, data: { allSourcesVerified: true } };
+  });
+  const result = setup({ canEditIssue, revalidateSources: revalidator });
+  return {
+    ...result,
+    stats: () => ({ canEditIssueCalls, sourceChecks }),
+  };
+};
+
+test('session.get, session.answer and criteria.getDraft recheck Jira permission and restricted sources', async () => {
+  const { as, stats } = securedSetup();
+  const call = as('alice');
+  const { started, view } = await startSession(call);
+  const sessionId = started.data.sessionId;
+  const before = stats();
+
+  await call('session.get', { sessionId });
+  await call('session.answer', { sessionId, questionId: view.question.id, answer: 'Yes', version: view.version });
+  await call('criteria.getDraft').catch(() => {});
+  const after = stats();
+
+  assert.ok(after.canEditIssueCalls > before.canEditIssueCalls);
+  assert.ok(after.sourceChecks > before.sourceChecks);
+});
+
+test('revoked Jira access blocks reads and writes after a session was started', async () => {
+  let allowed = true;
+  const { as } = securedSetup({ permission: () => ({
+    ok: true,
+    data: { canEdit: allowed },
+  }) });
+  const call = as('alice');
+  const { started, view } = await startSession(call);
+  const originalVersion = (await call('session.get', { sessionId: started.data.sessionId })).data.version;
+  allowed = false;
+
+  assert.equal((await call('session.get', { sessionId: started.data.sessionId })).error.code, 'ACCESS_DENIED');
+  const changed = await call('session.answer', {
+    sessionId: started.data.sessionId,
+    questionId: view.question.id,
+    answer: 'secret answer',
+    version: originalVersion,
+  });
+  assert.equal(changed.error.code, 'ACCESS_DENIED');
+  assert.equal(changed.data, undefined);
+  assert.equal((await call('criteria.draft', { sessionId: started.data.sessionId })).error.code, 'ACCESS_DENIED');
+  assert.equal((await call('criteria.getDraft', { sessionId: started.data.sessionId })).error.code, 'ACCESS_DENIED');
+  assert.equal((await call('job.status', { jobId: started.data.jobId })).error.code, 'ACCESS_DENIED');
+
+  allowed = true;
+  const unchanged = (await call('session.get', { sessionId: started.data.sessionId })).data;
+  assert.equal(unchanged.version, originalVersion);
+  assert.equal(unchanged.answered.length, 0);
+});
+
+test('restricted-source revalidation failure blocks protected operations without changes', async () => {
+  let verify = true;
+  const { as, drafts } = securedSetup({
+    revalidateSources: async () => ({
+      ok: verify,
+      data: verify ? { allSourcesVerified: true } : undefined,
+      error: verify ? undefined : { code: 'ACCESS_DENIED' },
+    }),
+  });
+  const call = as('alice');
+  const { started } = await startSession(call);
+  const originalVersion = (await call('session.get', { sessionId: started.data.sessionId })).data.version;
+  verify = false;
+
+  const blocked = await call('criteria.draft', { sessionId: started.data.sessionId });
+  assert.equal(blocked.error.code, 'ACCESS_DENIED');
+  assert.equal(blocked.data, undefined);
+  assert.equal((await call('session.get', { sessionId: started.data.sessionId })).error.code, 'ACCESS_DENIED');
+  assert.equal((await call('job.status', { jobId: started.data.jobId })).error.code, 'ACCESS_DENIED');
+  assert.equal(drafts.rows.length, 0);
+
+  verify = true;
+  assert.equal((await call('session.get', { sessionId: started.data.sessionId })).data.version, originalVersion);
+});
+
+test('cross-site, cross-ticket and cross-owner draft and job access returns NOT_FOUND', async () => {
+  const { as, handlers } = setup();
+  const { started } = await startSession(as('alice'));
+  const sessionId = started.data.sessionId;
+  const drafted = await as('alice')('criteria.draft', { sessionId, requestId: 'r1' });
+  assert.equal(drafted.ok, true);
+
+  const otherSite = (operation, payload) => handlers[operation]({
+    context: { accountId: 'alice', cloudId: 'site-2', extension: { issue: { key: 'PI-1' } } },
+    payload,
+  });
+  const otherTicket = as('alice', 'PI-2');
+  const otherOwner = as('bob');
+
+  for (const call of [otherSite, otherTicket, otherOwner]) {
+    assert.equal((await call('criteria.getDraft', { sessionId })).error.code, 'NOT_FOUND');
+    assert.equal((await call('criteria.draft', { sessionId })).error.code, 'NOT_FOUND');
+    assert.equal((await call('job.status', { jobId: started.data.jobId })).error.code, 'NOT_FOUND');
+  }
+
+  const draftJob = drafted.data.jobId;
+  assert.equal((await otherSite('job.status', { jobId: draftJob })).error.code, 'NOT_FOUND');
+  assert.equal((await otherTicket('job.status', { jobId: draftJob })).error.code, 'NOT_FOUND');
+  assert.equal((await otherOwner('job.status', { jobId: draftJob })).error.code, 'NOT_FOUND');
+});
+
+test('expired or deleted parent session blocks draft and job access', async () => {
+  const { as, store, drafts } = setup();
+  const call = as('alice');
+  const { started } = await startSession(call);
+  const sessionId = started.data.sessionId;
+  await call('criteria.draft', { sessionId, requestId: 'r1' });
+
+  store.sessions.get(sessionId).expiresAt = new Date(Date.now() - 1000).toISOString();
+  assert.equal((await call('criteria.getDraft', { sessionId })).error.code, 'NOT_FOUND');
+  assert.equal((await call('criteria.draft', { sessionId })).error.code, 'NOT_FOUND');
+  assert.equal((await call('job.status', { jobId: started.data.jobId })).error.code, 'NOT_FOUND');
+  assert.equal(drafts.rows.length, 1);
+
+  store.sessions.get(sessionId).expiresAt = null;
+  store.sessions.get(sessionId).deletedAt = new Date().toISOString();
+  assert.equal((await call('criteria.getDraft', { sessionId })).error.code, 'NOT_FOUND');
+  assert.equal((await call('criteria.draft', { sessionId })).error.code, 'NOT_FOUND');
+  assert.equal((await call('job.status', { jobId: started.data.jobId })).error.code, 'NOT_FOUND');
+  assert.equal(drafts.rows.length, 1);
+});
+
+test('malformed trusted context blocks job and draft operations before data access', async () => {
+  const { handlers, store } = setup();
+  const badContexts = [
+    { accountId: 'alice', cloudId: '', extension: { issue: { key: 'PI-1' } } },
+    { cloudId: 'site-1', extension: { issue: { key: 'PI-1' } } },
+    { accountId: 'alice', cloudId: 'site-1', extension: { issue: { key: 'PI-1/../search' } } },
+  ];
+
+  for (const context of badContexts) {
+    for (const operation of ['job.status', 'criteria.getDraft', 'criteria.draft']) {
+      const result = await handlers[operation]({ context, payload: { jobId: 'id-1', sessionId: 'id-1' } });
+      assert.equal(result.error.code, 'ACCESS_DENIED');
+      assert.equal(result.data, undefined);
+    }
+  }
+  assert.equal(store.sessions.size, 0);
+});
+
+test('missing authorization dependencies deny session access and block changes', async () => {
+  const dependencies = [
+    [null, null],
+    [async () => ({ ok: true, data: { canEdit: true } }), null],
+    [null, async () => ({ ok: true, data: { allSourcesVerified: true } })],
+    [{}, {}],
+  ];
+
+  for (const [canEditIssue, revalidateSources] of dependencies) {
+    const { as, store } = setup({ canEditIssue, revalidateSources });
+    const sessionId = 'guarded-session';
+    await store.createSession({
+      sessionId,
+      siteId: 'site-1',
+      ticketKey: 'PI-1',
+      ownerAccountId: 'alice',
+      status: 'active',
+      version: 1,
+      questions: [{ id: 'guarded-q1', ordinal: 0, text: 'Question?', why: '', state: 'unanswered' }],
+    });
+
+    const read = await as('alice')('session.get', { sessionId });
+    assert.equal(read.error.code, 'ACCESS_DENIED');
+    assert.equal(read.data, undefined);
+
+    const changed = await as('alice')('session.answer', {
+      sessionId,
+      questionId: 'guarded-q1',
+      answer: 'must not be saved',
+      version: 1,
+    });
+    assert.equal(changed.error.code, 'ACCESS_DENIED');
+    assert.equal(changed.data, undefined);
+    assert.equal(store.sessions.get(sessionId).version, 1);
+    assert.equal(store.sessions.get(sessionId).questions[0].state, 'unanswered');
+  }
+});
+
+test('panel.open does not expose saved session metadata when sources cannot be verified', async () => {
+  const { as, store } = setup({
+    revalidateSources: async () => ({ ok: false, error: { code: 'ACCESS_DENIED' } }),
+  });
+  await store.createSession({
+    sessionId: 'panel-session',
+    siteId: 'site-1',
+    ticketKey: 'PI-1',
+    ownerAccountId: 'alice',
+    status: 'active',
+    version: 1,
+    questions: [],
+  });
+
+  const result = await as('alice')('panel.open');
+  assert.equal(result.error.code, 'ACCESS_DENIED');
+  assert.equal(result.data, undefined);
+});
+
+test('session.start fails closed before creating a session when sources cannot be verified', async () => {
+  const { as, store } = setup({
+    revalidateSources: async () => ({ ok: false, error: { code: 'ACCESS_DENIED' } }),
+  });
+
+  const result = await as('alice')('session.start', { requestId: 'r1' });
+  assert.equal(result.error.code, 'ACCESS_DENIED');
+  assert.equal(result.data, undefined);
+  assert.equal(store.sessions.size, 0);
 });

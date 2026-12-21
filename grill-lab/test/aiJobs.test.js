@@ -351,17 +351,35 @@ test('when time runs out before the AI call, the AI is not called and the call i
 
 const statusFor = async (job, { finished = [], requeued = [] } = {}) => {
   const handlers = {};
+  // v1 job.status binds every user-facing job to its persisted parent session.
+  const storedJob = { ...job, sessionId: job.sessionId ?? 's1' };
   registerSessionResolvers(
     { define: (name, fn) => { handlers[name] = fn; } },
     {
       checkTicketAccess: async () => ({ canView: true, canEdit: true }),
+      canEditIssue: async () => ({ ok: true, data: { canEdit: true } }),
+      revalidateSources: async () => ({ ok: true, data: { allSourcesVerified: true } }),
       deps: {
-        store: {},
+        store: {
+          getSessionById: async ({ sessionId, siteId, ticketKey, ownerAccountId }) => ({
+            id: sessionId,
+            sessionId,
+            siteId,
+            ticketKey,
+            ownerAccountId,
+            status: 'active',
+            version: 1,
+            questions: [],
+            clarity: {},
+            deletedAt: null,
+            expiresAt: null,
+          }),
+        },
         drafts: {},
         newId: () => 'id',
         requeue: async (jobId) => { requeued.push(jobId); },
         jobs: {
-          getJob: async () => job,
+          getJob: async () => storedJob,
           finishJob: async (change) => { finished.push(change); return true; },
         },
       },

@@ -12,6 +12,9 @@ function accessDenied() {
   };
 }
 
+// Revalidates the current Jira issue as the caller (edit access) before using
+// session-bound data. v1 has no persisted restricted-source associations; callers
+// must fail closed if any are later introduced without a matching revalidator.
 export function createSessionAccessChecker({
   canEditIssue,
   revalidateSources
@@ -19,7 +22,8 @@ export function createSessionAccessChecker({
   return async function checkSessionAccess({
     context,
     session,
-    identity
+    identity,
+    sourceIds = []
   } = {}) {
     try {
       // Required security checks must be available.
@@ -41,6 +45,13 @@ export function createSessionAccessChecker({
         return accessDenied();
       }
 
+      // Confirm ownership of the private session.
+      const ownership = checkSessionOwnership(session, identity);
+
+      if (ownership.ok !== true) {
+        return ownership;
+      }
+
       // Recheck current Jira edit permissions.
       const permission = await canEditIssue(context);
 
@@ -51,18 +62,12 @@ export function createSessionAccessChecker({
         return accessDenied();
       }
 
-      // Confirm ownership of the private session.
-      const ownership = checkSessionOwnership(session, identity);
-
-      if (ownership.ok !== true) {
-        return ownership;
-      }
-
       // Require fresh verification of associated sources.
       const sources = await revalidateSources({
         context,
         session,
-        identity
+        identity,
+        sourceIds
       });
 
       if (

@@ -10,6 +10,7 @@ function notFound() {
   };
 }
 
+// Accepts DB-shaped rows (owner_account_id/...) or domain sessions (ownerAccountId/...).
 export function checkSessionOwnership(session, identity) {
   if (
     !session ||
@@ -23,22 +24,28 @@ export function checkSessionOwnership(session, identity) {
     return notFound();
   }
 
+  const ownerAccountId = session.owner_account_id ?? session.ownerAccountId;
+  const siteId = session.site_id ?? session.siteId;
+  const ticketKey = session.ticket_key ?? session.ticketKey;
+  const deletedAt = session.deleted_at === undefined ? session.deletedAt : session.deleted_at;
+  const expiresAtValue = session.expires_at === undefined ? session.expiresAt : session.expires_at;
+
   if (
-    session.owner_account_id !== identity.accountId ||
-    session.site_id !== identity.siteId ||
-    session.ticket_key !== identity.ticketKey
+    ownerAccountId !== identity.accountId ||
+    siteId !== identity.siteId ||
+    ticketKey !== identity.ticketKey
   ) {
     return notFound();
   }
 
   // Deleted sessions must never be accessible.
-  if (session.deleted_at !== null) {
+  if (deletedAt !== null) {
     return notFound();
   }
 
   // Reject missing, invalid or expired timestamps.
-  if (session.expires_at !== null) {
-    const expiration = session.expires_at;
+  if (expiresAtValue !== null) {
+    const expiration = expiresAtValue;
 
     if (
       !(expiration instanceof Date) &&

@@ -135,20 +135,27 @@ export async function getJob({ jobId, siteId, ticketKey, ownerAccountId }, deps)
   await ensureSchemaReady(deps);
   const res = await sql
     .prepare(
-      `SELECT job_id, state, result_ref_json, error_code,
+      `SELECT job_id, state, result_ref_json, error_code, input_ref_json,
               TIMESTAMPDIFF(SECOND, started_at, CURRENT_TIMESTAMP(3)) AS running_seconds,
               TIMESTAMPDIFF(SECOND, created_at, CURRENT_TIMESTAMP(3)) AS age_seconds
        FROM jobs
        WHERE job_id = ? AND site_id = ? AND ticket_key = ? AND owner_account_id = ?
          AND deleted_at IS NULL
+         AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP(3))
        LIMIT 1`,
     )
     .bindParams(jobId, siteId, ticketKey, ownerAccountId)
     .execute();
   const row = res?.rows?.[0];
   if (!row) throw new StoreError('NOT_FOUND', 'Job not found');
+  const input = parseJson(row.input_ref_json) || {};
+  // v1 user-facing jobs are session-bound. Fail closed for legacy/unlinked jobs.
+  if (typeof input.sessionId !== 'string' || !input.sessionId) {
+    throw new StoreError('NOT_FOUND', 'Job not found');
+  }
   return {
     jobId: row.job_id,
+    sessionId: input.sessionId,
     state: row.state,
     result: parseJson(row.result_ref_json),
     errorCode: row.error_code || undefined,

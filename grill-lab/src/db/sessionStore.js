@@ -24,6 +24,8 @@ function toDomainSession(row, questionRows) {
     ownerAccountId: row.owner_account_id,
     status: row.status,
     currentQuestionId: row.current_question_id,
+    deletedAt: row.deleted_at ?? null,
+    expiresAt: row.expires_at ?? null,
     clarity,
     // Forge SQL can return numbers as strings, so convert them before comparing versions.
     version: Number(row.version),
@@ -89,6 +91,13 @@ export async function getSessionById(
   deps
 ) {
   await ensureSchemaReady(deps);
+  if (
+    typeof siteId !== 'string' || !siteId ||
+    typeof ticketKey !== 'string' || !ticketKey ||
+    typeof ownerAccountId !== 'string' || !ownerAccountId
+  ) {
+    throw new StoreError('NOT_FOUND', 'Session not found');
+  }
 
   const res = await sql
     .prepare(
