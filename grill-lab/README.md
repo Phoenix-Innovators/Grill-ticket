@@ -1,6 +1,6 @@
 # Grill Lab (Forge app)
 
-A Forge app written in JavaScript that adds a **Grill Lab** panel to Jira issues. v1 shows the **Grill session** screen with a **mock** backend for questions and results; the resolvers can read the current Jira issue and run Forge SQL migrations. Live AI and persisted sessions on shared storage are still being wired ([#118](https://github.com/Phoenix-Innovators/Grill-ticket/issues/118), [#165](https://github.com/Phoenix-Innovators/Grill-ticket/issues/165)).
+A Forge app written in JavaScript that adds a **Grill Lab** panel to Jira issues. v1 shows the **Grill session** screen. Sessions, results and their jobs are saved in Forge SQL through the resolvers ([#165](https://github.com/Phoenix-Innovators/Grill-ticket/issues/165), [#118](https://github.com/Phoenix-Innovators/Grill-ticket/issues/118)). The AI isn't connected yet, so the questions and results are fixed sample text.
 
 See [developer.atlassian.com/platform/forge](https://developer.atlassian.com/platform/forge/) for Forge documentation and tutorials.
 
@@ -60,8 +60,17 @@ forge install -e yourname --product jira --site one-atlas-ufiq.atlassian.net
 ## Verify the panel
 Open a Jira issue (for example PI-26) and open the **Grill Lab** panel. You should see **Clarify the work** and a **Start Grill session** button. Context Lab is hidden in v1.
 
-## Test the Grill session with sample questions
-The screen uses a mock backend that follows [backend-interfaces.md](../docs/backend-interfaces.md). Progress is saved only in your browser.
+## Test the Grill session
+The screen calls the Forge resolvers, so your Grill session is saved in Forge SQL. Deploy to your own environment first (see above).
+
+1. Open a test ticket you can edit, then open your panel and click **Start Grill session**.
+2. Answer one question and skip one. Reload the page: the same question, answer and skip come back. Opening the ticket in another browser shows the same session.
+3. Open the panel in two tabs. Answer in one tab, then answer in the other without reloading. The second tab says the session changed and saves nothing. **Load latest** shows the first tab's answer.
+4. Click **Finish**. The session shows **Complete**, the results open, and both stay after a reload.
+5. Sessions and results are private to the person who ran them. Someone without edit access sees "You need edit access" and none of your saved work.
+
+### Try error states with the mock backend
+To try the error states below without Forge, set `USE_MOCK` to `true` in `src/frontend/index.jsx`. Don't commit that change. The mock follows [backend-interfaces.md](../docs/backend-interfaces.md) and saves progress only in your browser.
 
 v1 shows **Finish** (no question limit). **End session**, **Draft criteria now**, **Ask about this question**, and **Revisit** on answered questions are hidden. To bring those v2 controls back, set `SHOW_V2_GRILL_CONTROLS` to `true` in `src/frontend/index.jsx`. Don't commit that change.
 
@@ -109,7 +118,7 @@ Context Lab uses the same kind of mock backend and saves guidance only in your b
 | `#limit` | The usage limit is reached |
 | `#lost-check` | Checking on the AI fails like a dropped connection, and **Check again** finds the result |
 
-To use the real backend later, set `USE_MOCK` to `false` in `src/frontend/index.jsx`.
+Context Lab has no resolvers yet, so its guidance stays on the browser mock even when `USE_MOCK` is `false`.
 
 ## Develop locally
 - Frontend: `src/frontend/index.jsx`. The Grill session screen is in `src/frontend/grill-session/`, and Context Lab is in `src/frontend/context-lab/`.
@@ -132,7 +141,7 @@ forge install -e yourname --product jira --site one-atlas-ufiq.atlassian.net --u
 ```
 Say yes to the permission prompt. The upgrade also starts the database setup. About 1-2 minutes later, `forge logs -e yourname` should show `Schema migrations applied:`. Compare the listed names with the migration definitions in `src/db/migrations.js`. The hourly check should show `Schema migrations applied: none` when the schema is current. An unrecognized entry means the runner reported a name outside this deployment’s list. Check the deployed version before relying on that run.
 
-While tunneling, the Forge CLI logs traffic when the panel **invokes a resolver**. The default Grill session uses a **mock** backend, so Start / answer / Finish does not call resolvers and will not produce resolver logs. Resolver traffic appears when something calls `invoke` (for example BE-08 `sources.check` diagnostics, or the live backend after [#118](https://github.com/Phoenix-Innovators/Grill-ticket/issues/118)).
+While tunneling, the Forge CLI logs traffic when the panel **invokes a resolver**. Start, answer, skip, pause, Finish and the results all call resolvers. Context Lab guidance doesn't, because it is still a browser mock.
 
 ## Test a pull request
 Check out the PR branch (`git fetch` and `git checkout <branch>`, or `gh pr checkout <number>` if you use GitHub CLI). From `grill-lab/`:

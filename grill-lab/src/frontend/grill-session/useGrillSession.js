@@ -73,11 +73,28 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
     try {
       await work((nextMessage) => setBusy({ action, message: nextMessage }));
     } catch (caught) {
-      setError({ ...toScreenError(caught), action });
+      const screenError = toScreenError(caught);
+      // Access was refused (for example, edit access was removed while the panel was open).
+      // Hide everything that was saved or typed, so nothing private stays on screen (#118).
+      if (screenError.code === 'ACCESS_DENIED') forgetSavedWork();
+      setError({ ...screenError, action });
     } finally {
       locked.current = false;
       setBusy(null);
     }
+  };
+
+  // Removes the session, unsent text and replies from the screen and shows the blocked state.
+  // Nothing is deleted: it all comes back once access is confirmed again.
+  const forgetSavedWork = () => {
+    setSession(null);
+    setDrafts({});
+    setReplies({});
+    setRevisiting(null);
+    setNeedsReload(false);
+    setEntered(false);
+    setCanEdit(false);
+    setPhase('blocked');
   };
 
   // Waits for the AI, then shows the saved session even if the AI failed,
@@ -96,12 +113,19 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
       try {
         const panel = await send('panel.open');
         setCanEdit(panel.canEdit);
-        if (panel.session && panel.canEdit) await load(panel.session.id);
+        if (panel.session && panel.canEdit) {
+          await load(panel.session.id);
+        } else {
+          // Without edit access (or with no saved session), nothing from an earlier load may stay.
+          setSession(null);
+          setDrafts({});
+          setReplies({});
+          setRevisiting(null);
+        }
         setPhase('ready');
       } catch (caught) {
         // Access couldn't be confirmed, so show nothing that was saved.
-        setSession(null);
-        setPhase('blocked');
+        forgetSavedWork();
         throw caught;
       }
     });
