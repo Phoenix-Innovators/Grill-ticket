@@ -2,7 +2,7 @@
 
 Last updated: December 22, 2026
 
-Grill Lab is a Jira app built by the Phoenix Innovators team for Atlassian Codegeist 2026. It is a hackathon project, not a commercial product. This page explains what the app stores, what it sends to AI providers, and how to reach us.
+Grill Lab is a Jira app built by Gridiron Survivor for Atlassian Codegeist 2026. It is a hackathon project, not a commercial product. This page explains what the app stores, what it sends to AI providers, and how to reach us.
 
 ## What Grill Lab stores
 
