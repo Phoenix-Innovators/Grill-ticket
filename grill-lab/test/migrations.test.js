@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MIGRATIONS } from '../src/db/migrations.js';
 import { buildRunner, runMigrations, STATUS_KEY } from '../src/db/runner.js';
-import { getSchemaStatus, ensureSchemaReady, SchemaNotReadyError } from '../src/db/status.js';
+import { getSchemaStatus, ensureSchemaReady, SchemaNotReadyError, READY_REUSE_MS } from '../src/db/status.js';
 
 // Fake Forge SQL migrationRunner. Like the real one (per Atlassian's docs), the
 // enqueued list stays on the runner and run() can be called again to retry.
@@ -125,4 +125,40 @@ test('operator logs distinguish migrations from no-ops without exposing diagnost
     'Schema migrations applied: none',
     'Schema migrations applied: [unrecognized]',
   ]);
+});
+
+// The schema check uses Forge SQL's DDL endpoint (25 requests a minute per install), so a "ready"
+// result is reused for a few minutes; "not ready" never is.
+test('a ready schema is checked once, then reused until READY_REUSE_MS has passed', async () => {
+  const db = newDb();
+  const store = fakeStore();
+  const runner = buildRunner(fakeRunner(db));
+  await runMigrations({ runner, store, ...fast });
+  let lists = 0;
+  const counted = { list: async () => { lists += 1; return runner.list(); } };
+  let t = 1000;
+  const deps = { migrationRunner: counted, store, now: () => t };
+
+  for (let i = 0; i < 50; i += 1) assert.equal((await ensureSchemaReady(deps)).ready, true);
+  assert.equal(lists, 1, '50 checks inside the window make one DDL request');
+
+  t += READY_REUSE_MS;
+  await ensureSchemaReady(deps);
+  assert.equal(lists, 2, 'after the window the schema is checked again');
+});
+
+test('a schema that is not ready is never reused: every check asks again', async () => {
+  const db = newDb();
+  const store = fakeStore();
+  const runner = buildRunner(fakeRunner(db));
+  let lists = 0;
+  const counted = { list: async () => { lists += 1; return runner.list(); } };
+  const deps = { migrationRunner: counted, store, now: () => 1000 };
+
+  await assert.rejects(ensureSchemaReady(deps), SchemaNotReadyError);
+  await assert.rejects(ensureSchemaReady(deps), SchemaNotReadyError);
+  assert.equal(lists, 2);
+
+  await runMigrations({ runner, store, ...fast });
+  assert.equal((await ensureSchemaReady(deps)).ready, true, 'once migrated, the next check sees it straight away');
 });
