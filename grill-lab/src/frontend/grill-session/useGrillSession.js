@@ -35,6 +35,8 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 400, maxWaitMs
   const [needsReload, setNeedsReload] = useState(false);
   // True when questions come from the AI (panel.open says so), false for the sample questions.
   const [aiMode, setAiMode] = useState(false);
+  // #177: true when the AI reads this ticket, false when it uses the built-in sample ticket.
+  const [aiRealTickets, setAiRealTickets] = useState(false);
   // True when the AI's last turn said it knows enough to draft criteria, so it asked no new question.
   const [readyToDraft, setReadyToDraft] = useState(false);
 
@@ -129,6 +131,7 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 400, maxWaitMs
         const panel = await send('panel.open');
         setCanEdit(panel.canEdit);
         setAiMode(Boolean(panel.aiMode));
+        setAiRealTickets(Boolean(panel.aiRealTickets));
         if (panel.session && panel.canEdit) {
           await load(panel.session.id);
         } else {
@@ -306,7 +309,7 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 400, maxWaitMs
 
   return {
     phase, canEdit, session, entered, busy, error, notice, revisiting, activeQuestion, drafts, replies,
-    needsReload, reloadState, aiMode, readyToDraft,
+    needsReload, reloadState, aiMode, aiRealTickets, readyToDraft,
     open, start, refresh, answer, skip, revisit, cancelRevisit, askFollowUp, pause, end, finish, setDraft,
   };
 };

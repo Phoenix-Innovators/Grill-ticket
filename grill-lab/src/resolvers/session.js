@@ -8,6 +8,8 @@
 //   (a draft belongs to one session; criteria.draft reuses the session's draft if it has one)
 // With AI_ENABLED off, questions and criteria come from fixed lists, and each job is saved as finished.
 // With it on (#169), session.start, answer, skip and criteria.draft queue AI jobs (see the job rules below).
+// With AI_REAL_TICKETS also on (#177), each of those reads the open ticket as the user before saving anything,
+// and the job carries its filtered title and description; otherwise the AI gets the fixed demo ticket.
 // Request receipts are v2 (moved Dec 18, 2026), so they are not used here.
 
 import crypto from 'node:crypto';
@@ -31,6 +33,7 @@ import { REQUEUE_AFTER_MS, STUCK_AFTER_MS } from '../ai/limits.js';
 import { enqueueAiJob, startAiJob } from '../ai/aiJobs.js';
 import { aiConfig } from '../ai/aiConfig.js';
 import { createSessionAccessChecker } from '../permissions/sessionAccess.mjs';
+import { fromJiraRead, filterForAI } from '../sources/jira-source.js';
 
 // Fixed messages only: nothing from the ticket, the answers or the error itself reaches the screen.
 const ERRORS = {
@@ -39,6 +42,9 @@ const ERRORS = {
   CONFLICT: ['Your session changed. Reload to continue.', false],
   INVALID_INPUT: ['Check your input and try again.', false],
   SAVE_FAILED: ["Your change wasn't saved.", true],
+  // #177: the open ticket couldn't be read as the user. Nothing was saved.
+  NOT_CONNECTED: ['Allow Grill Lab to access Jira to continue.', false],
+  SOURCE_UNAVAILABLE: ['The ticket could not be read. Try again.', true],
 };
 
 const CODE_ALIASES = { UNAUTHORIZED: 'ACCESS_DENIED', FORBIDDEN: 'ACCESS_DENIED' };
@@ -70,7 +76,7 @@ const realDeps = () => ({
   newId: () => crypto.randomUUID(),
   requeue: (jobId) => enqueueAiJob(jobId),
   // #169: with AI_ENABLED off (the default) the fixed placeholder questions and criteria are used.
-  ai: { enabled: () => aiConfig().enabled, startJob: startAiJob },
+  ai: { enabled: () => aiConfig().enabled, realTickets: () => aiConfig().realTickets, startJob: startAiJob },
 });
 
 const AREAS = ['goal', 'behavior', 'dependencies', 'constraints', 'definition_of_done'];
@@ -82,11 +88,12 @@ const defaultClarity = () => AREAS.map((area) => ({ area, state: 'needs_attentio
  * @param {(context: object) => Promise<{canView: boolean, canEdit: boolean}>} options.checkTicketAccess
  * @param {(context: object) => Promise<object>} [options.canEditIssue] Fresh asUser issue+permission check
  * @param {(input: object) => Promise<object>} [options.revalidateSources] Restricted-source revalidation
+ * @param {(context: object) => Promise<object>} [options.readTicket] #177: reads the open issue as the user
  * @param {object} [options.deps] Replaceable store, jobs, drafts and id maker, for tests
  */
 export function registerSessionResolvers(
   resolver,
-  { checkTicketAccess, canEditIssue, revalidateSources, deps = realDeps() },
+  { checkTicketAccess, canEditIssue, revalidateSources, readTicket, deps = realDeps() },
 ) {
   const { store, jobs, drafts, newId, requeue } = deps;
   const ai = deps.ai ?? { enabled: () => false, startJob: null };
@@ -144,6 +151,34 @@ export function registerSessionResolvers(
       throw new AccessError();
     }
     return { who, access };
+  };
+
+  // #177: with AI_REAL_TICKETS on, the open ticket's title and description, read now as the user and
+  // filtered (BE-02), for the job to send instead of the demo ticket. Called before anything is saved, so a
+  // ticket that can't be read changes nothing. Returns null when real tickets are off.
+  const codeError = (code) => Object.assign(new Error(), { code });
+  const ticketSnapshot = async (context, who) => {
+    if (!ai.enabled() || ai.realTickets?.() !== true) return null;
+    if (typeof readTicket !== 'function') throw codeError('SOURCE_UNAVAILABLE');
+    const result = await readTicket(context);
+    if (!result?.ok) {
+      const code = result?.error?.code;
+      if (code === 'ACCESS_DENIED') throw new AccessError();
+      throw codeError(code === 'NOT_CONNECTED' ? 'NOT_CONNECTED' : 'SOURCE_UNAVAILABLE');
+    }
+    const issueId = context?.extension?.issue?.id;
+    try {
+      // The record must be the issue open in Jira (its id comes from the Forge context, not the payload).
+      const filtered = filterForAI(fromJiraRead(result), {
+        canEdit: true,
+        accountId: who.accountId,
+        siteId: who.siteId,
+        sourceId: `jira-${issueId}`,
+      });
+      return { title: filtered.title, description: filtered.description };
+    } catch {
+      throw codeError('SOURCE_UNAVAILABLE');
+    }
   };
 
 
@@ -247,23 +282,23 @@ export function registerSessionResolvers(
   const versionOf = (key) => Number(key.split(':')[2]);
   const listJobs = (who, prefix) =>
     jobs.listJobsByKeyPrefix({ siteId: who.siteId, ticketKey: who.ticketKey, ownerAccountId: who.ownerAccountId, prefix });
-  const queueAi = async (who, type, idempotencyKey, session) => {
+  const queueAi = async (who, type, idempotencyKey, session, ticket = null) => {
     const { jobId } = await ai.startJob({
       siteId: who.siteId,
       ticketKey: who.ticketKey,
       ownerAccountId: who.ownerAccountId,
       type,
       idempotencyKey,
-      input: { sessionId: session.id, sessionVersion: session.version },
+      input: { sessionId: session.id, sessionVersion: session.version, ...(ticket ? { ticket } : {}) },
     });
     return jobId;
   };
   // A new turn for the session's current version: the next attempt after any that failed.
-  const newTurn = (who, session, turns) => {
+  const newTurn = (who, session, turns, ticket) => {
     const sameVersion = turns.filter((t) => versionOf(t.key) === session.version);
     const attempt = Math.max(0, ...sameVersion.map((t) => attemptOf(t.key))) + 1;
     if (attempt > MAX_ATTEMPTS_PER_TURN) return sameVersion[0].jobId;
-    return queueAi(who, 'question', `turn:${session.id}:${session.version}:${attempt}`, session);
+    return queueAi(who, 'question', `turn:${session.id}:${session.version}:${attempt}`, session, ticket);
   };
   const aiAsks = (session) => ai.enabled() && session.status === SESSION_STATUS.ACTIVE;
   // Forge SQL has no transactions, so a save cut off half way could leave currentQuestionId pointing at a
@@ -274,7 +309,7 @@ export function registerSessionResolvers(
   const MAX_ATTEMPTS_PER_TURN = 3;
 
   // session.start changes nothing the AI needs, so it reuses a turn when it can (rule 6, second point).
-  const startTurn = async (who, requestId, session) => {
+  const startTurn = async (who, requestId, session, ticket) => {
     if (!aiAsks(session)) return finishedJob('question', who, requestId, session.id);
     const turns = await listJobs(who, `turn:${session.id}:`); // newest first
     const pending = turns.find((t) => t.state === 'queued' || t.state === 'running');
@@ -287,14 +322,14 @@ export function registerSessionResolvers(
     if (turns[0]?.state === 'succeeded' && turns[0].result?.offerDraft) return turns[0].jobId;
     const latest = turns.find((t) => versionOf(t.key) === session.version);
     if (latest && latest.state !== 'failed') return latest.jobId; // unconfirmed is returned as it is
-    return newTurn(who, session, turns);
+    return newTurn(who, session, turns, ticket);
   };
 
   // session.answer and session.skip change the version, so they start a new turn (rule 6, first point).
   // If a question is still open (after answering a revisited one), it is shown first and no turn starts.
-  const answerTurn = async (who, requestId, session) => {
+  const answerTurn = async (who, requestId, session, ticket) => {
     if (!aiAsks(session) || hasOpenQuestion(session)) return finishedJob('question', who, requestId, session.id);
-    return newTurn(who, session, await listJobs(who, `turn:${session.id}:`));
+    return newTurn(who, session, await listJobs(who, `turn:${session.id}:`), ticket);
   };
 
   const define = (operation, handler) =>
@@ -337,14 +372,17 @@ export function registerSessionResolvers(
     return changed({
       canEdit: access.canEdit === true,
       session,
-      // Tells the screen whether questions come from the AI (on the demo ticket) or are sample data.
+      // Tells the screen whether questions come from the AI or are sample data.
       aiMode: ai.enabled(),
+      // #177: the AI reads this ticket (true) or uses the built-in sample ticket (false).
+      aiRealTickets: ai.enabled() && ai.realTickets?.() === true,
     });
   });
 
 
   define('session.start', async (context, payload) => {
     const { who, access } = await requireEdit(context);
+    const ticket = await ticketSnapshot(context, who); // #177: before anything is saved
     const existing = await store.findActiveOrPausedSession(who);
     let session = existing;
     if (existing) {
@@ -374,7 +412,7 @@ export function registerSessionResolvers(
         questions: ai.enabled() ? [] : buildPlaceholderQuestions(newId),
       });
     }
-    const jobId = await startTurn(who, payload.requestId, session);
+    const jobId = await startTurn(who, payload.requestId, session, ticket);
     return changed({ sessionId: session.id, jobId });
   });
 
@@ -387,11 +425,12 @@ export function registerSessionResolvers(
   const respond = (rule) => async (context, payload) => {
     const { who, session: current } = await loadOwnForAccess(context, payload.sessionId);
     requireVersion(current, payload.version);
+    const ticket = await ticketSnapshot(context, who); // #177: before the answer or skip is saved
     let next = rule(current, payload);
     // With AI on, no open question means the next one is on its way, not that the session is over.
     if (!next.currentQuestionId && !ai.enabled()) next = finishSession(next);
     const saved = await save(who, current, next);
-    const jobId = await answerTurn(who, payload.requestId, saved);
+    const jobId = await answerTurn(who, payload.requestId, saved, ticket);
     return changed({ version: saved.version, jobId });
   };
 
@@ -468,7 +507,8 @@ export function registerSessionResolvers(
       }
       const attempt = Math.max(0, ...draftJobs.map((j) => attemptOf(j.key))) + 1;
       if (attempt > MAX_ATTEMPTS_PER_TURN) return changed({ jobId: draftJobs[0].jobId });
-      return changed({ jobId: await queueAi(who, 'criteria_draft', `draft:${session.id}:${attempt}`, session) });
+      const ticket = await ticketSnapshot(context, who); // #177
+      return changed({ jobId: await queueAi(who, 'criteria_draft', `draft:${session.id}:${attempt}`, session, ticket) });
     }
     if (!(await findDraft(who, session.id))) {
       const { criteria, openDecisions } = buildPlaceholderDraft(session);

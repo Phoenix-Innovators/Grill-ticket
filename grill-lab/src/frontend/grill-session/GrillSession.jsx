@@ -154,9 +154,19 @@ export const GrillSession = ({ call, onDraftCriteria, showV2Controls = false, is
           <Text>
             Find gaps, question assumptions and draft clear acceptance criteria. Nothing runs until you start.
           </Text>
-          {grill.aiMode ? (
-            <Text>The AI asks clarifying questions and drafts acceptance criteria from your answers and skips.</Text>
-          ) : (
+          {grill.aiMode && grill.aiRealTickets && (
+            <Text>
+              The AI asks clarifying questions about this ticket's title and description, then drafts acceptance
+              criteria from your answers and skips.
+            </Text>
+          )}
+          {grill.aiMode && !grill.aiRealTickets && (
+            <Text>
+              The AI asks about a built-in sample ticket (CSV export for a project report), not this ticket, then
+              drafts acceptance criteria from your answers and skips.
+            </Text>
+          )}
+          {!grill.aiMode && (
             <Text>
               AI uses the ticket title, description, status and your answers and skips.
               External AI testing uses made-up examples only. This preview sends nothing to AI.

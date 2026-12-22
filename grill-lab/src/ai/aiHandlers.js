@@ -2,9 +2,11 @@
 //   question        asks the model for the next question and adds it to the session
 //   criteria_draft  asks the model for the acceptance criteria and saves them as the session's draft
 //
-// A handler is { isReady, isStillWanted, call, save } (jobRunner.js). The job holds only the session id and
-// version. The request is rebuilt here from the owner's saved session and the fixed demo ticket, because
-// real ticket text is not approved for free external models (docs/sec-02-data-protection.md).
+// A handler is { isReady, isStillWanted, call, save } (jobRunner.js). The job holds the session id and version.
+// The request is rebuilt here from the owner's saved session and a ticket:
+// - AI_REAL_TICKETS off (default): the fixed demo ticket.
+// - AI_REAL_TICKETS on (#177): the open ticket's title and description, read as the user and filtered by the
+//   resolver, saved on the job. If it is missing, nothing is sent: the demo ticket is never used instead.
 //
 // Job rules (docs/backend-interfaces.md, Background jobs, rules 5 and 6):
 // - A turn's result is applied only if the session is still active, has no question on screen, and no
@@ -22,6 +24,7 @@ import { callModel as realCallModel } from './callModel.mjs';
 import { buildRequest } from './buildRequest.mjs';
 import { DEMO_TICKET } from './demoTicket.mjs';
 import { CLARIFICATION_PROMPT, CRITERIA_PROMPT } from './prompts.mjs';
+import { aiConfig } from './aiConfig.js';
 
 // One request waits at most 50 s. callModel makes up to 2 tries per provider and may fall back to a second
 // provider, so the job's deadline (limits.js) is passed in too: no request starts after it.
@@ -81,10 +84,20 @@ export function createAiHandlers(overrides = {}) {
 
   // `wanted` is checked again on the session that would be sent: a Pause or Finish after the runner's
   // check stops the send, and nothing reaches the AI.
+  // #177: the ticket to send, or null when real tickets are on and the job has no usable ticket.
+  const hasTicketText = (t) => Boolean(t) && hasText(t.title) && typeof t.description === 'string';
+  const ticketFor = (job) => {
+    if (!aiConfig(env).realTickets) return DEMO_TICKET;
+    const ticket = job.input?.ticket;
+    return hasTicketText(ticket) ? { title: ticket.title, description: ticket.description } : null;
+  };
+
   const ask = async (job, requestedType, instructions, wanted, { deadlineAt } = {}) => {
     const session = await load(job);
     if (!(await wanted(job, session))) return { ok: false, notSent: true, dropped: true };
-    const request = buildRequest({ requestedType, ticket: DEMO_TICKET, session });
+    const ticket = ticketFor(job);
+    if (!ticket) return { ok: false, code: 'AI_FAILED', notSent: true };
+    const request = buildRequest({ requestedType, ticket, session });
     const res = await callModel({
       instructions,
       request,

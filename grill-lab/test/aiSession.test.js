@@ -19,6 +19,7 @@ import { DEMO_TICKET } from '../src/ai/demoTicket.mjs';
 import { CLARIFICATION_PROMPT, CRITERIA_PROMPT } from '../src/ai/prompts.mjs';
 import { createFakeStore, createFakeDrafts } from './helpers/fakeSessionBackend.js';
 import { createJobs } from './helpers/fakeJobs.js';
+import { createSourceRecord } from '../src/sources/source-record.mjs';
 
 const quiet = { info() {}, warn() {} };
 const CLARITY = ['goal', 'behavior', 'dependencies', 'constraints', 'definition_of_done']
@@ -44,7 +45,7 @@ const drafts = (openDecisions) => ({
 const fails = () => ({ ok: false, code: 'AI_FAILED' });
 const unconfirmed = () => ({ ok: false, code: 'AI_UNCONFIRMED' });
 
-const setup = ({ env = { OPENROUTER_API_KEY: 'test-key' } } = {}) => {
+const setup = ({ env = { OPENROUTER_API_KEY: 'test-key' }, realTickets = false, readTicket } = {}) => {
   const defined = {};
   const resolver = { define: (name, fn) => { defined[name] = fn; } };
   const store = createFakeStore();
@@ -54,11 +55,12 @@ const setup = ({ env = { OPENROUTER_API_KEY: 'test-key' } } = {}) => {
   const newId = () => `id-${(n += 1)}`;
   const pushed = [];
   const queue = { down: false, push: async ({ body }) => { if (queue.down) throw new Error('queue down'); pushed.push(body.jobId); } };
-  const ai = { enabled: () => true, startJob: (args) => startAiJob(args, { jobs, queue, newId }) };
+  const ai = { enabled: () => true, realTickets: () => realTickets, startJob: (args) => startAiJob(args, { jobs, queue, newId }) };
   registerSessionResolvers(resolver, {
     checkTicketAccess: async () => ({ canView: true, canEdit: true }),
     canEditIssue: async () => ({ ok: true, data: { canEdit: true } }),
     revalidateSources: async () => ({ ok: true, data: { allSourcesVerified: true } }),
+    readTicket,
     deps: { store, jobs, drafts: draftStore, newId, requeue: null, ai },
   });
 
@@ -90,7 +92,7 @@ const setup = ({ env = { OPENROUTER_API_KEY: 'test-key' } } = {}) => {
   const run = (jobId) => runAiJob({ jobId }, { jobs, counter, handlers, log: quiet });
 
   const call = (operation, payload = {}) => defined[operation]({
-    context: { accountId: 'user-a', cloudId: 'site-1', extension: { issue: { key: 'PI-1' } } },
+    context: { accountId: 'user-a', cloudId: 'site-1', extension: { issue: { key: 'PI-1', id: '10001' } } },
     payload: { requestId: `req-${operation}`, ...payload },
   });
   const ok = async (operation, payload) => {
@@ -556,4 +558,135 @@ test('a turn whose deadline passed before sending fails, gives its call back, an
   const again = await t.ok('session.start');
   assert.notEqual(again.jobId, jobId);
   assert.equal(t.jobs.jobs.get(again.jobId).idempotencyKey, `turn:${sessionId}:1:2`);
+});
+
+// #177: with AI_REAL_TICKETS on, the AI gets the open ticket (read as the user, filtered), not the demo ticket.
+const REAL_ENV = { OPENROUTER_API_KEY: 'test-key', AI_ENABLED: 'true', AI_REAL_TICKETS: 'true' };
+const issueRecord = ({ id = '10001', title = 'Fix the login timeout', content = 'Users are signed out after 5 minutes.' } = {}) => ({
+  ...createSourceRecord({ id: `jira-${id}`, type: 'jira_issue', status: 'verified', title, content }),
+  issueStatus: 'In Progress',
+});
+const reader = (result = { ok: true, data: issueRecord() }) => {
+  const calls = [];
+  const read = async (context) => { calls.push(context); return typeof result === 'function' ? result() : result; };
+  return Object.assign(read, { calls });
+};
+const realSetup = (readTicket = reader()) => setup({ env: REAL_ENV, realTickets: true, readTicket });
+
+test('real tickets: Start reads the open ticket as the user and the AI gets its title and description only', async () => {
+  const readTicket = reader();
+  const t = realSetup(readTicket);
+  assert.equal((await t.ok('panel.open')).aiRealTickets, true);
+  const { jobId } = await t.ok('session.start');
+  assert.equal(readTicket.calls.length, 1);
+  assert.equal(readTicket.calls[0].extension.issue.key, 'PI-1', 'the reader gets the Forge context');
+  const { input } = t.jobs.jobs.get(jobId);
+  assert.deepEqual(input.ticket, { title: 'Fix the login timeout', description: 'Users are signed out after 5 minutes.' });
+
+  t.model.replies.push(asks('Q1'));
+  await t.run(jobId);
+  const sent = t.model.calls[0].request;
+  assert.equal(sent.ticket.summary, 'Fix the login timeout');
+  assert.ok(sent.sources[0].text.includes('Users are signed out after 5 minutes.'));
+  assert.ok(!JSON.stringify(sent).includes(DEMO_TICKET.title), 'the demo ticket is not sent');
+  assert.ok(!JSON.stringify(sent).includes('PI-1'), 'the ticket key is never sent');
+  assert.ok(!JSON.stringify(sent).includes('In Progress'), 'only the title and description are sent');
+});
+
+test('real tickets: an answer reads the ticket again, so the next turn sees edits to it', async () => {
+  let title = 'Fix the login timeout';
+  const t = realSetup(reader(() => ({ ok: true, data: issueRecord({ title }) })));
+  const { sessionId, jobId } = await t.ok('session.start');
+  t.model.replies.push(asks('Q1'));
+  await t.run(jobId);
+  const asked = await t.get(sessionId);
+  title = 'Fix the login timeout on mobile';
+  const answered = await t.ok('session.answer', { sessionId, version: asked.version, questionId: asked.question.id, answer: 'All users.' });
+  assert.equal(t.jobs.jobs.get(answered.jobId).input.ticket.title, 'Fix the login timeout on mobile');
+  t.model.replies.push(asks('Q2'));
+  await t.run(answered.jobId);
+  assert.equal(t.model.calls[1].request.ticket.summary, 'Fix the login timeout on mobile');
+});
+
+test('real tickets: the criteria draft job carries the ticket too', async () => {
+  const t = realSetup();
+  const { sessionId } = await finishWithOneSkip(t);
+  const { jobId } = await t.ok('criteria.draft', { sessionId });
+  assert.equal(t.jobs.jobs.get(jobId).input.ticket.title, 'Fix the login timeout');
+  t.model.replies.push(drafts([]));
+  await t.run(jobId);
+  assert.equal(t.model.calls.at(-1).request.ticket.summary, 'Fix the login timeout');
+});
+
+test('real tickets: if Jira is not connected for the user, Start fails before anything is saved', async () => {
+  const t = realSetup(reader({ ok: false, error: { code: 'NOT_CONNECTED' } }));
+  const res = await t.call('session.start');
+  assert.equal(res.ok, false);
+  assert.equal(res.error.code, 'NOT_CONNECTED');
+  assert.equal((await t.ok('panel.open')).session, null, 'no session was created');
+  assert.equal(t.jobs.jobs.size, 0);
+});
+
+test('real tickets: if the ticket cannot be read, the answer is not saved and no turn starts', async () => {
+  let readable = true;
+  const t = realSetup(reader(() => (readable ? { ok: true, data: issueRecord() } : { ok: false, error: { code: 'SOURCE_UNAVAILABLE' } })));
+  const { sessionId, jobId } = await t.ok('session.start');
+  t.model.replies.push(asks('Q1'));
+  await t.run(jobId);
+  const asked = await t.get(sessionId);
+  const jobsBefore = t.jobs.jobs.size;
+
+  readable = false;
+  const res = await t.call('session.answer', { sessionId, version: asked.version, questionId: asked.question.id, answer: 'All users.' });
+  assert.equal(res.ok, false);
+  assert.equal(res.error.code, 'SOURCE_UNAVAILABLE');
+  assert.equal(res.error.retryable, true);
+  const after = await t.get(sessionId);
+  assert.equal(after.version, asked.version, 'nothing was saved');
+  assert.equal(after.answered.length, 0);
+  assert.equal(t.jobs.jobs.size, jobsBefore);
+});
+
+test('real tickets: a read refused by Jira is an access error', async () => {
+  const t = realSetup(reader({ ok: false, error: { code: 'ACCESS_DENIED' } }));
+  const res = await t.call('session.start');
+  assert.equal(res.error.code, 'ACCESS_DENIED');
+});
+
+test('real tickets: a record for a different issue than the one open is refused', async () => {
+  const t = realSetup(reader({ ok: true, data: issueRecord({ id: '99999' }) }));
+  const res = await t.call('session.start');
+  assert.equal(res.ok, false);
+  assert.equal(res.error.code, 'SOURCE_UNAVAILABLE');
+  assert.equal(t.jobs.jobs.size, 0);
+});
+
+test('real tickets: a long description is cut to 12,000 characters', async () => {
+  const t = realSetup(reader({ ok: true, data: issueRecord({ content: 'x'.repeat(20000) }) }));
+  const { jobId } = await t.ok('session.start');
+  assert.equal(t.jobs.jobs.get(jobId).input.ticket.description.length, 12000);
+});
+
+test('real tickets: a job without a ticket sends nothing and never falls back to the demo ticket', async () => {
+  const t = realSetup();
+  const { jobId } = await t.ok('session.start');
+  delete t.jobs.jobs.get(jobId).input.ticket;
+  let released = 0;
+  t.counter.release = async () => { released += 1; };
+  await t.run(jobId);
+  assert.equal(t.model.calls.length, 0);
+  assert.equal(t.jobs.jobs.get(jobId).state, 'failed');
+  assert.equal(released, 1, 'the call was given back');
+});
+
+test('real tickets off: the ticket is never read and the demo ticket is sent', async () => {
+  const readTicket = reader();
+  const t = setup({ realTickets: false, readTicket });
+  assert.equal((await t.ok('panel.open')).aiRealTickets, false);
+  const { jobId } = await t.ok('session.start');
+  assert.equal(readTicket.calls.length, 0);
+  assert.equal(t.jobs.jobs.get(jobId).input.ticket, undefined);
+  t.model.replies.push(asks('Q1'));
+  await t.run(jobId);
+  assert.equal(t.model.calls[0].request.ticket.summary, DEMO_TICKET.title);
 });
