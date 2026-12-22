@@ -1,4 +1,4 @@
-import { MODEL, BACKUP_MODELS, PROVIDER_URL, TIMEOUT_MS, MAX_ATTEMPTS, MAX_REPLY_TOKENS, CLOUDFLARE_MODEL, CLOUDFLARE_URL } from './settings.mjs';
+import { MODEL, BACKUP_MODELS, PROVIDER_URL, TIMEOUT_MS, MAX_ATTEMPTS, MAX_REPLY_TOKENS, CLOUDFLARE_MODEL, CLOUDFLARE_URL, OPENROUTER_PROVIDER } from './settings.mjs';
 import { checkReply } from './checkReply.mjs';
 
 function withTimeout(promise, ms, controller) {
@@ -84,6 +84,8 @@ export async function callModel({ instructions, request, apiKey, cloudflare, fet
         apiKey,
         body: {
             models: [MODEL, ...BACKUP_MODELS],
+            // Only hosts that keep no data (settings.mjs).
+            provider: OPENROUTER_PROVIDER,
             max_tokens: MAX_REPLY_TOKENS,
             reasoning: { effort: 'low' },
             response_format: { type: 'json_object' },

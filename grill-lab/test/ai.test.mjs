@@ -342,3 +342,10 @@ test('callModel: a failure holds no key, ticket text or reply', async () => {
     assert.equal(resultText.includes('login page'), false);
     assert.equal(resultText.includes('secret reply text'), false);
 });
+
+test('callModel: always asks OpenRouter only for hosts that keep no data', async () => {
+    const fake = fakeFetch([modelAnswer(JSON.stringify(goodReply))]);
+    await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', fetchFn: fake.fetchFn });
+    const body = JSON.parse(fake.calls[0].options.body);
+    assert.deepEqual(body.provider, { data_collection: 'deny' });
+});
