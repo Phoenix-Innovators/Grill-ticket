@@ -52,6 +52,7 @@ const App = () => {
       <GrillSession
         call={call}
         onDraftCriteria={() => setShowResults(true)}
+        onStartNew={() => setShowResults(false)}
         showV2Controls={SHOW_V2_GRILL_CONTROLS}
         isMock={USE_MOCK}
       />

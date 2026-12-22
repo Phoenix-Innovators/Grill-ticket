@@ -69,8 +69,9 @@ const previewNote = (aiMode, isMock) => {
  * @param {boolean} showV2Controls When true, shows End session, Draft criteria now,
  *   Ask about this question, and Revisit on answered questions (#136)
  * @param {boolean} isMock True when the screens run on the browser mocks (changes the preview note)
+ * @param {Function} [onStartNew] Runs before a new session starts after a finished one (closes the old results)
  */
-export const GrillSession = ({ call, onDraftCriteria, showV2Controls = false, isMock = false }) => {
+export const GrillSession = ({ call, onDraftCriteria, showV2Controls = false, isMock = false, onStartNew }) => {
   const grill = useGrillSession(call);
   const { phase, session, busy, error, notice, revisiting, activeQuestion } = grill;
   const isBusy = Boolean(busy);
@@ -229,6 +230,19 @@ export const GrillSession = ({ call, onDraftCriteria, showV2Controls = false, is
           </SectionMessage>
           <Button appearance="primary" isDisabled={isBusy} onClick={onDraftCriteria}>View results</Button>
           {v2Actions('primary')}
+          {/* Only a finished session offers this. The backend starts a new session only when none is active
+              or paused, and this one stays saved. */}
+          <Text>Start over with new questions.</Text>
+          <LoadingButton
+            isLoading={Boolean(busy) && busy.action === 'start'}
+            isDisabled={isBusy}
+            onClick={() => {
+              if (onStartNew) onStartNew();
+              grill.start();
+            }}
+          >
+            Start a new session
+          </LoadingButton>
         </Stack>
       );
     }

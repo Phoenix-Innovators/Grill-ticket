@@ -320,3 +320,36 @@ test('e2e: if the draft fails, the results screen shows Try again, and it works'
   assert.equal(results().error, null);
   assert.equal(results().results.criteria.length, 1);
 });
+
+// "Start a new session" (shown only on a finished session): a new session with new AI questions.
+// The finished session and its results are kept, and the results screen follows the new session.
+test('e2e: after Finish, Start a new session begins a new AI session and keeps the old one', async () => {
+  const app = createApp();
+  const grill = await openGrill(app);
+  await act(() => grill().start());
+  await act(() => grill().answer('Managers and admins.'));
+  await act(() => grill().finish(() => {}));
+  const oldId = grill().session.id;
+  assert.equal(grill().session.status, 'complete');
+  const oldResults = await openResults(app);
+  assert.equal(oldResults().results.criteria.length, 1);
+
+  await act(() => grill().start());
+  assert.equal(grill().error, null);
+  const fresh = grill().session;
+  assert.notEqual(fresh.id, oldId);
+  assert.equal(fresh.status, 'active');
+  assert.equal(fresh.answered.length + fresh.skipped.length, 0);
+  assert.equal(questionText(grill), '[openrouter] Question 1?', 'the AI starts over for the new session');
+  assert.equal(grill().readyToDraft, false);
+
+  // The finished session is untouched.
+  const kept = await app.store.getSessionById({ sessionId: oldId, siteId: 'site-1', ticketKey: 'PI-1', ownerAccountId: 'alice' });
+  assert.equal(kept.status, 'complete');
+
+  // Opening the panel again shows the new session, and its results are not the old ones.
+  const reopened = await openGrill(app);
+  assert.equal(reopened().session.id, fresh.id);
+  const results = await openResults(app);
+  assert.equal(results().results, null, 'no results until the new session is finished');
+});
