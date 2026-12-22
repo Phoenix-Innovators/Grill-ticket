@@ -276,7 +276,7 @@ test('a job type with no handler fails safely without calling anything', async (
   assert.equal(t.counterStore.rows.size, 0);
 });
 
-test('if queueing fails, the job stays queued and starting again queues it', async () => {
+test('if queueing fails, the saved job is still returned (not queued), and starting again queues it', async () => {
   const t = setup();
   let down = true;
   const pushes = [];
@@ -289,10 +289,12 @@ test('if queueing fails, the job stays queued and starting again queues it', asy
         newId: () => 'job-x',
       },
     );
-  await assert.rejects(start());
+  const first = await start();
+  assert.deepEqual(first, { jobId: 'job-x', created: true, queued: false });
   assert.equal(t.jobs.jobs.get('job-x').state, 'queued');
   down = false;
-  await start();
+  const second = await start();
+  assert.equal(second.queued, true);
   assert.equal(pushes.length, 1);
   assert.equal((await t.run('job-x')).outcome, 'succeeded');
 });

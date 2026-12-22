@@ -53,7 +53,7 @@ const withDeadline = (operation, ms) => {
 /**
  * @typedef {object} JobHandler
  * @property {(job: object) => Promise<boolean>} isStillWanted False if the work was deleted or replaced
- * @property {(job: object) => Promise<{ok: boolean, result?: any, code?: string}>} call Calls the AI once
+ * @property {(job: object, options: {deadlineAt: number}) => Promise<{ok: boolean, result?: any, code?: string}>} call Calls the AI. `deadlineAt` (epoch ms) is the job's deadline; no request may start after it
  * @property {(job: object, result: any) => Promise<object|void>} save Saves the checked result
  * @property {(job: object) => boolean} [isReady] False if the call can't be made (checked before counting)
  */
@@ -123,7 +123,7 @@ export async function runAiJob(
     sent = true;
     let reply;
     try {
-      reply = await withDeadline(() => handler.call(job), left());
+      reply = await withDeadline(() => handler.call(job, { deadlineAt: startedAt + deadlineMs }), left());
     } catch {
       // A timeout or a thrown error: the call may have reached the AI, so the outcome is unknown.
       reply = { ok: false, code: 'AI_UNCONFIRMED' };

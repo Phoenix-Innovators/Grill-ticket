@@ -23,9 +23,11 @@ import { buildRequest } from './buildRequest.mjs';
 import { DEMO_TICKET } from './demoTicket.mjs';
 import { CLARIFICATION_PROMPT, CRITERIA_PROMPT } from './prompts.mjs';
 
-// callModel makes up to 2 tries. 2 x 50 s stays inside the 2-minute job deadline (limits.js),
-// with time left to save.
+// One request waits at most 50 s. callModel makes up to 2 tries per provider and may fall back to a second
+// provider, so the job's deadline (limits.js) is passed in too: no request starts after it.
 export const PER_TRY_MS = 50 * 1000;
+// Time kept before the deadline to save the result.
+export const SAVE_MARGIN_MS = 15 * 1000;
 
 const realDeps = () => ({
   store: sessionStore,
@@ -77,7 +79,7 @@ export function createAiHandlers(overrides = {}) {
     return res;
   };
 
-  const ask = async (job, requestedType, instructions) => {
+  const ask = async (job, requestedType, instructions, { deadlineAt } = {}) => {
     const session = await load(job);
     const request = buildRequest({ requestedType, ticket: DEMO_TICKET, session });
     const res = await callModel({
@@ -87,6 +89,7 @@ export function createAiHandlers(overrides = {}) {
       cloudflare: cloudflare(),
       fetchFn: loggedFetch,
       timeoutMs: PER_TRY_MS,
+      ...(Number.isFinite(deadlineAt) ? { deadlineAt: deadlineAt - SAVE_MARGIN_MS } : {}),
     });
     return res.ok ? { ok: true, result: res.reply } : { ok: false, code: res.code };
   };
@@ -101,7 +104,7 @@ export function createAiHandlers(overrides = {}) {
   const question = {
     isReady,
     isStillWanted: async (job) => turnWanted(job, await load(job)),
-    call: (job) => ask(job, 'question', CLARIFICATION_PROMPT),
+    call: (job, options) => ask(job, 'question', CLARIFICATION_PROMPT, options),
     async save(job, reply) {
       const session = await load(job);
       if (!(await turnWanted(job, session))) return { dropped: true };
@@ -118,7 +121,9 @@ export function createAiHandlers(overrides = {}) {
         if (action === 'ask' && typeof text === 'string' && text.trim()) {
           const ordinal = session.questions.reduce((max, q) => Math.max(max, q.ordinal), -1) + 1;
           const added = { id: newId(), ordinal, text, why: why || '', state: 'unanswered', answer: null };
-          await store.updateSessionWithVersion({ ...update, currentQuestionId: added.id, questions: [...session.questions, added] });
+          // Only the new question is written. Rewriting the older ones from this snapshot could undo an
+          // answer saved after the session was loaded (the store adds or updates each row by its id).
+          await store.updateSessionWithVersion({ ...update, currentQuestionId: added.id, questions: [added] });
           return {};
         }
         // offer_draft: no new question. The session stays active until the user clicks Finish.
@@ -138,7 +143,7 @@ export function createAiHandlers(overrides = {}) {
   const criteria_draft = {
     isReady,
     isStillWanted: async (job) => draftWanted(job, await load(job)),
-    call: (job) => ask(job, 'criteria_draft', CRITERIA_PROMPT),
+    call: (job, options) => ask(job, 'criteria_draft', CRITERIA_PROMPT, options),
     async save(job, reply) {
       const session = await load(job);
       if (!(await draftWanted(job, session))) return { dropped: true };

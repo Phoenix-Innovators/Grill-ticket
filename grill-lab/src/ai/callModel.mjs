@@ -12,9 +12,16 @@ function withTimeout(promise, ms, controller) {
     return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-async function callProvider({ url, apiKey, body, request, fetchFn, timeoutMs }) {
+// Time left before the caller's deadline (epoch ms). Infinity when the caller set none.
+const timeLeft = (deadlineAt) => deadlineAt - Date.now();
+
+async function callProvider({ url, apiKey, body, request, fetchFn, timeoutMs, deadlineAt }) {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-        const deadline = Date.now() + timeoutMs;
+        // No request starts after the deadline, and one that starts is cut off at it.
+        const left = timeLeft(deadlineAt);
+        if (!(left > 0)) return { ok: false, code: 'AI_UNCONFIRMED' };
+        const tryMs = Math.min(timeoutMs, left);
+        const deadline = Date.now() + tryMs;
         const controller = new AbortController();
         let response;
         try {
@@ -27,7 +34,7 @@ async function callProvider({ url, apiKey, body, request, fetchFn, timeoutMs }) 
                     'Content-Type': 'application/json',
                 },
                 body: JSON.stringify(body),
-            }), timeoutMs, controller);
+            }), tryMs, controller);
         } catch {
             return { ok: false, code: 'AI_UNCONFIRMED' };
         }
@@ -73,7 +80,8 @@ async function callProvider({ url, apiKey, body, request, fetchFn, timeoutMs }) 
     return { ok: false, code: 'AI_FAILED' };
 }
 
-export async function callModel({ instructions, request, apiKey, cloudflare, fetchFn, timeoutMs = TIMEOUT_MS }) {
+// `deadlineAt` (epoch ms, optional) is the caller's total deadline across every try and the fallback.
+export async function callModel({ instructions, request, apiKey, cloudflare, fetchFn, timeoutMs = TIMEOUT_MS, deadlineAt = Infinity }) {
     const messages = [
         { role: 'system', content: instructions },
         { role: 'user', content: JSON.stringify(request) },
@@ -94,6 +102,7 @@ export async function callModel({ instructions, request, apiKey, cloudflare, fet
         request,
         fetchFn,
         timeoutMs,
+        deadlineAt,
     });
 
     if (result.code !== 'AI_LIMIT_REACHED' || !cloudflare || !cloudflare.accountId || !cloudflare.apiToken) {
@@ -113,5 +122,6 @@ export async function callModel({ instructions, request, apiKey, cloudflare, fet
         request,
         fetchFn,
         timeoutMs,
+        deadlineAt,
     });
 }

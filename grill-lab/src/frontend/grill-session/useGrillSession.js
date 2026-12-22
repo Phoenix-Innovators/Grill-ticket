@@ -42,6 +42,8 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 400, maxWaitMs
   const locked = useRef(false);
   // The server issues this. Sending the same one again can't save twice.
   const requestId = useRef(null);
+  // The AI job the screen last waited for. If the wait timed out, "Check again" looks at it once more.
+  const lastJobId = useRef(null);
 
   const send = useCallback(
     async (operation, payload) => {
@@ -104,11 +106,13 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 400, maxWaitMs
     setEntered(false);
     setCanEdit(false);
     setPhase('blocked');
+    lastJobId.current = null;
   };
 
   // Waits for the AI, then shows the saved session even if the AI failed,
   // because the user's answer or skip was saved before the AI started.
   const finishWithJob = async (jobId, sessionId) => {
+    lastJobId.current = jobId;
     setReadyToDraft(false);
     try {
       const result = await waitForJob(jobId);
@@ -158,8 +162,16 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 400, maxWaitMs
   // Also closes a revisited question, whose wording may be out of date. It can be opened again.
   const refresh = () =>
     run('refresh', 'Loading the latest', async () => {
-      await load(session.id);
+      const loaded = await send('session.get', { sessionId: session.id });
+      setSession(loaded);
+      setNeedsReload(false);
       setRevisiting(null);
+      // The wait for the AI may have timed out while the AI was saying "ready to draft". That has no
+      // question to show, so ask the job once more.
+      if (aiMode && !loaded.question && !readyToDraft && lastJobId.current) {
+        const job = await send('job.status', { jobId: lastJobId.current });
+        if (job.state === 'succeeded') setReadyToDraft(Boolean(job.result && job.result.offerDraft));
+      }
     });
 
   // Why the question is blocked after a save: null (it isn't), 'waiting' (the answer or skip

@@ -142,7 +142,15 @@ export const createFakeStore = () => {
       }
       if (s.version !== expectedVersion) throw Object.assign(new Error('conflict'), { code: 'CONFLICT' });
       Object.assign(s, { status, currentQuestionId, clarity, version: expectedVersion + 1 });
-      if (questions) s.questions = questions;
+      // Like the real store: each question is added or updated by its id, and the others are left alone.
+      if (questions) {
+        for (const q of questions) {
+          const at = s.questions.findIndex((existing) => existing.id === q.id);
+          if (at === -1) s.questions.push(q);
+          else s.questions[at] = q;
+        }
+        s.questions.sort((a, b) => a.ordinal - b.ordinal);
+      }
       return copy(s);
     },
   };

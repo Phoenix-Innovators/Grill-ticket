@@ -13,7 +13,8 @@ import assert from 'node:assert/strict';
 import { registerSessionResolvers } from '../src/resolvers/session.js';
 import { startAiJob } from '../src/ai/aiJobs.js';
 import { runAiJob } from '../src/ai/jobRunner.js';
-import { createAiHandlers, PER_TRY_MS } from '../src/ai/aiHandlers.js';
+import { createAiHandlers, PER_TRY_MS, SAVE_MARGIN_MS } from '../src/ai/aiHandlers.js';
+import { JOB_DEADLINE_MS } from '../src/ai/limits.js';
 import { DEMO_TICKET } from '../src/ai/demoTicket.mjs';
 import { CLARIFICATION_PROMPT, CRITERIA_PROMPT } from '../src/ai/prompts.mjs';
 import { createFakeStore, createFakeDrafts } from './helpers/fakeSessionBackend.js';
@@ -52,7 +53,7 @@ const setup = ({ env = { OPENROUTER_API_KEY: 'test-key' } } = {}) => {
   let n = 0;
   const newId = () => `id-${(n += 1)}`;
   const pushed = [];
-  const queue = { push: async ({ body }) => { pushed.push(body.jobId); } };
+  const queue = { down: false, push: async ({ body }) => { if (queue.down) throw new Error('queue down'); pushed.push(body.jobId); } };
   const ai = { enabled: () => true, startJob: (args) => startAiJob(args, { jobs, queue, newId }) };
   registerSessionResolvers(resolver, {
     checkTicketAccess: async () => ({ canView: true, canEdit: true }),
@@ -98,7 +99,7 @@ const setup = ({ env = { OPENROUTER_API_KEY: 'test-key' } } = {}) => {
     return res.data;
   };
   const get = (sessionId) => ok('session.get', { sessionId });
-  return { ok, call, get, run, jobs, store, draftStore, model, counter, pushed, logged, fetched };
+  return { ok, call, get, run, jobs, store, draftStore, model, counter, pushed, logged, fetched, queue };
 };
 
 test('start creates an empty session and queues the first turn with only the session id and version', async () => {
@@ -435,4 +436,89 @@ test('the criteria draft passes the Cloudflare settings too', async () => {
   const last = t.model.calls.at(-1);
   assert.equal(last.instructions, CRITERIA_PROMPT);
   assert.deepEqual(last.cloudflare, { accountId: 'acct-1', apiToken: 'cf-token' });
+});
+
+// CodeRabbit on #178: once an answer or job is saved, a failed push to the queue must not look like a failed save.
+test('if queueing fails after an answer is saved, the answer still succeeds with its job id', async () => {
+  const t = setup();
+  const { sessionId, jobId } = await t.ok('session.start');
+  t.model.replies.push(asks('Q1'));
+  await t.run(jobId);
+  const before = await t.get(sessionId);
+
+  t.queue.down = true;
+  const saved = await t.ok('session.answer', { sessionId, version: before.version, questionId: before.question.id, answer: 'Managers only' });
+  assert.equal(saved.version, before.version + 1);
+  assert.ok(saved.jobId);
+  assert.equal(t.jobs.jobs.get(saved.jobId).state, 'queued');
+  assert.ok(!t.pushed.includes(saved.jobId), 'the push failed, so nothing was queued');
+  assert.equal((await t.get(sessionId)).answered.length, 1, 'the answer is saved');
+
+  // The job is still queued, so it can be run (or queued again by job.status) and the next question arrives.
+  t.queue.down = false;
+  t.model.replies.push(asks('Q2'));
+  assert.equal((await t.run(saved.jobId)).outcome, 'succeeded');
+  assert.equal((await t.get(sessionId)).question.text, 'Q2');
+});
+
+test('if queueing fails on start, the session and its job id are still returned', async () => {
+  const t = setup();
+  t.queue.down = true;
+  const { sessionId, jobId } = await t.ok('session.start');
+  assert.equal(t.jobs.jobs.get(jobId).state, 'queued');
+  t.queue.down = false;
+  t.model.replies.push(asks('Q1'));
+  assert.equal((await t.run(jobId)).outcome, 'succeeded');
+  assert.equal((await t.get(sessionId)).question.text, 'Q1');
+});
+
+test('if queueing fails for the criteria draft, its job id is still returned', async () => {
+  const t = setup();
+  const { sessionId } = await finishWithOneSkip(t);
+  t.queue.down = true;
+  const { jobId } = await t.ok('criteria.draft', { sessionId });
+  assert.equal(t.jobs.jobs.get(jobId).state, 'queued');
+});
+
+test('if the job itself cannot be saved, the change still reports a failed save', async () => {
+  const t = setup();
+  t.jobs.createQueuedJob = async () => { throw new Error('database busy'); };
+  const res = await t.call('session.start');
+  assert.equal(res.ok, false);
+  assert.equal(res.error.code, 'SAVE_FAILED');
+});
+
+// CodeRabbit on #178: the worker rewrote every older question from its own snapshot, which could undo an answer.
+test('the worker writes only the new question, so older answers are never rewritten', async () => {
+  const t = setup();
+  const { sessionId, jobId } = await t.ok('session.start');
+  t.model.replies.push(asks('Q1'));
+  await t.run(jobId);
+  const asked = await t.get(sessionId);
+  const answered = await t.ok('session.answer', { sessionId, version: asked.version, questionId: asked.question.id, answer: 'Managers only' });
+
+  const writes = [];
+  const real = t.store.updateSessionWithVersion;
+  t.store.updateSessionWithVersion = async (args) => { writes.push(args); return real(args); };
+  t.model.replies.push(asks('Q2'));
+  await t.run(answered.jobId);
+
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].questions.map((q) => q.text), ['Q2']);
+  const session = await t.get(sessionId);
+  assert.equal(session.question.text, 'Q2');
+  assert.equal(session.answered[0].answer, 'Managers only');
+});
+
+// CodeRabbit on #178: PER_TRY_MS alone did not keep the job inside its deadline. The runner passes the deadline in.
+test('the job deadline reaches callModel, with time kept back to save', async () => {
+  const t = setup();
+  const { jobId } = await t.ok('session.start');
+  t.model.replies.push(asks('Q1'));
+  const before = Date.now();
+  await t.run(jobId);
+  const after = Date.now();
+  const { deadlineAt } = t.model.calls[0];
+  assert.ok(Number.isFinite(deadlineAt));
+  assert.ok(deadlineAt >= before + JOB_DEADLINE_MS - SAVE_MARGIN_MS && deadlineAt <= after + JOB_DEADLINE_MS - SAVE_MARGIN_MS);
 });
