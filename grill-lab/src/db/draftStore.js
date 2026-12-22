@@ -72,6 +72,7 @@ export async function getLatestDraft({ siteId, ticketKey, ownerAccountId, sessio
       `SELECT * FROM criteria_drafts
        WHERE site_id = ? AND ticket_key = ? AND owner_account_id = ? AND session_id = ?
          AND deleted_at IS NULL
+         AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP(3))
        ORDER BY version DESC, updated_at DESC
        LIMIT 1`,
     )

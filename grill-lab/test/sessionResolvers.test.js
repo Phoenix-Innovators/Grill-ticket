@@ -9,6 +9,7 @@ const startSession = async (call) => {
   const started = await call('session.start', { requestId: 'r1' });
   assert.equal(started.ok, true);
   const view = await call('session.get', { sessionId: started.data.sessionId });
+  assert.equal(view.ok, true, `session.get failed: ${JSON.stringify(view.error)}`);
   return { started, view: view.data };
 };
 
@@ -279,6 +280,8 @@ test('start recovers a session that was saved without its questions', async () =
   const { as, store } = setup();
   const call = as('alice');
   store.sessions.set('broken', {
+    deletedAt: null,
+    expiresAt: null,
     id: 'broken', siteId: 'site-1', ticketKey: 'PI-1', ownerAccountId: 'alice', status: 'active',
     version: 1, currentQuestionId: 'missing', clarity: {}, questions: [],
   });
@@ -337,4 +340,744 @@ test('after a session is complete, start begins a new one', async () => {
   assert.notEqual(started.data.sessionId, sessionId);
   assert.equal(store.sessions.size, 2);
   assert.equal((await call('panel.open')).data.session.id, started.data.sessionId);
+});
+
+// SEC-04: Trusted caller identity validation.
+
+test('denies session start when site identity is missing', async () => {
+  const { handlers, store } = setup();
+
+  const result = await handlers['session.start']({
+    context: {
+      accountId: 'alice',
+      extension: { issue: { key: 'PI-1' } }
+    },
+    payload: { requestId: 'r1' }
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'ACCESS_DENIED');
+  assert.equal(store.sessions.size, 0);
+});
+
+test('denies session start when account identity is missing', async () => {
+  const { handlers, store } = setup();
+
+  const result = await handlers['session.start']({
+    context: {
+      cloudId: 'site-1',
+      extension: { issue: { key: 'PI-1' } }
+    },
+    payload: { requestId: 'r1' }
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'ACCESS_DENIED');
+  assert.equal(store.sessions.size, 0);
+});
+
+test('denies session start when ticket identity is invalid', async () => {
+  const { as, store } = setup();
+
+  const result = await as('alice', 'bad key')(
+    'session.start',
+    { requestId: 'r1' }
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'ACCESS_DENIED');
+  assert.equal(store.sessions.size, 0);
+});
+
+test('denies panel access when site identity is missing', async () => {
+  const { handlers } = setup();
+
+  const result = await handlers['panel.open']({
+    context: {
+      accountId: 'alice',
+      extension: { issue: { key: 'PI-1' } }
+    }
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'ACCESS_DENIED');
+});
+
+test('denies session start when permissions are not explicit booleans', async () => {
+  const { as, store } = setup({
+    canEditIssue: async () => ({ ok: true, data: { canEdit: 'true' } })
+  });
+
+  const result = await as('alice')(
+    'session.start',
+    { requestId: 'r1' }
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'ACCESS_DENIED');
+  assert.equal(store.sessions.size, 0);
+});
+
+test('denies session start when permission response is missing or malformed', async () => {
+  for (const canEditIssue of [
+    async () => null,
+    async () => undefined,
+    async () => ({}),
+    async () => ({ ok: true }),
+    async () => ({ ok: true, data: {} }),
+    async () => ({ ok: false }),
+  ]) {
+    const { as, store } = setup({ canEditIssue });
+    const result = await as('alice')(
+      'session.start',
+      { requestId: 'r1' }
+    );
+
+    assert.equal(result.ok, false);
+    assert.equal(result.error.code, 'ACCESS_DENIED');
+    assert.equal(result.data, undefined);
+    assert.equal(store.sessions.size, 0);
+  }
+
+  // Preserve legacy fake-helper coverage: missing access fixture is denied.
+  const legacy = setup({ access: null }).as('alice');
+  const legacyResult = await legacy('session.start', { requestId: 'r1' });
+  assert.equal(legacyResult.ok, false);
+  assert.equal(legacyResult.error.code, 'ACCESS_DENIED');
+  assert.equal(legacyResult.data, undefined);
+});
+
+test('default permission helper supports async access callbacks and preserves object behavior', async () => {
+  const asyncAllowed = setup({ access: async () => ({ canView: true, canEdit: true }) }).as('alice');
+  const started = await asyncAllowed('session.start', { requestId: 'r1' });
+  assert.equal(started.ok, true);
+
+  const asyncDenied = setup({ access: async () => ({ canView: true, canEdit: false }) }).as('alice');
+  const denied = await asyncDenied('session.start', { requestId: 'r1' });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.error.code, 'ACCESS_DENIED');
+
+  const asyncMalformed = setup({ access: async () => ({ canView: true, canEdit: 'true' }) }).as('alice');
+  const malformed = await asyncMalformed('session.start', { requestId: 'r1' });
+  assert.equal(malformed.ok, false);
+  assert.equal(malformed.error.code, 'ACCESS_DENIED');
+
+  const syncObject = setup({ access: { canView: true, canEdit: true } }).as('alice');
+  const syncStarted = await syncObject('panel.open');
+  assert.equal(syncStarted.ok, true);
+  assert.equal(syncStarted.data.canEdit, true);
+});
+
+
+
+// SEC-04: Expired sessions must not expose private content.
+test('owner cannot retrieve an expired session', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+
+  const started = await call('session.start', {
+    requestId: 'r1',
+  });
+
+  assert.equal(started.ok, true);
+
+  const sessionId = started.data.sessionId;
+
+  store.sessions.get(sessionId).expiresAt =
+    new Date(Date.now() - 60000).toISOString();
+
+  const result = await call('session.get', {
+    sessionId,
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'NOT_FOUND');
+  assert.equal(result.data, undefined);
+});
+
+test('expired session access uses strict UTC boundary semantics across timezones', async () => {
+  const RealDate = Date;
+  const fixedNow = Date.parse('2026-06-15T12:00:00.000Z');
+  class FixedDate extends RealDate {
+    constructor(...args) {
+      if (args.length === 0) {
+        super(fixedNow);
+        return;
+      }
+      super(...args);
+    }
+    static now() {
+      return fixedNow;
+    }
+  }
+  FixedDate.parse = RealDate.parse;
+  FixedDate.UTC = RealDate.UTC;
+  globalThis.Date = FixedDate;
+  try {
+    for (const { offsetMs, expectedOk } of [
+      { offsetMs: -1, expectedOk: false }, // now-1ms => expired
+      { offsetMs: 0, expectedOk: false },  // now => expired (<= now)
+      { offsetMs: 1, expectedOk: true },   // now+1ms => valid
+    ]) {
+      const { as, store } = setup();
+      const call = as('alice');
+      const started = await call('session.start', { requestId: `r-${offsetMs}` });
+      assert.equal(started.ok, true);
+      const sessionId = started.data.sessionId;
+      const boundary = new RealDate(fixedNow + offsetMs).toISOString().replace('T', ' ').replace('Z', '');
+
+      store.sessions.get(sessionId).expiresAt = boundary; // SQL UTC DATETIME (no Z)
+      const result = await call('session.get', { sessionId });
+      assert.equal(result.ok, expectedOk, `offset ${offsetMs}ms should be ${expectedOk ? 'allowed' : 'denied'}`);
+      if (!expectedOk) {
+        assert.equal(result.error.code, 'NOT_FOUND');
+        assert.equal(result.data, undefined);
+      } else {
+        assert.equal(result.data.id, sessionId);
+      }
+    }
+
+    // Malformed/ambiguous/non-UTC/missing expiration values remain unavailable.
+    for (const expiresAt of [
+      'invalid-date',
+      '2026-02-30 00:00:00.000',
+      '2026-06-15T12:00:01', // missing Z (ambiguous)
+      '2026-06-15 12:00:01+00:00',
+      '06/15/2026 12:00:01',
+      12345,
+      {},
+      undefined,
+    ]) {
+      const { as, store } = setup();
+      const call = as('alice');
+      const started = await call('session.start', { requestId: `r-bad-${String(expiresAt)}` });
+      const sessionId = started.data.sessionId;
+      store.sessions.get(sessionId).expiresAt = expiresAt;
+      const result = await call('session.get', { sessionId });
+      assert.equal(result.ok, false);
+      assert.equal(result.error.code, 'NOT_FOUND');
+      assert.equal(result.data, undefined);
+    }
+
+    // Valid SQL UTC without milliseconds is still accepted (strict UTC shape).
+    {
+      const { as, store } = setup();
+      const call = as('alice');
+      const started = await call('session.start', { requestId: 'r-sql-no-ms' });
+      const sessionId = started.data.sessionId;
+      store.sessions.get(sessionId).expiresAt = '2026-06-15 12:00:01';
+      const result = await call('session.get', { sessionId });
+      assert.equal(result.ok, true);
+    }
+
+    // Explicit null means no expiration.
+    {
+      const { as, store } = setup();
+      const call = as('alice');
+      const started = await call('session.start', { requestId: 'r-null-exp' });
+      const sessionId = started.data.sessionId;
+      store.sessions.get(sessionId).expiresAt = null;
+      const result = await call('session.get', { sessionId });
+      assert.equal(result.ok, true);
+    }
+  } finally {
+    globalThis.Date = RealDate;
+  }
+});
+
+
+
+// SEC-04: Deleted sessions must not expose private content.
+test('owner cannot retrieve a deleted session', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+  const { started } = await startSession(call);
+  const sessionId = started.data.sessionId;
+
+  store.sessions.get(sessionId).deletedAt =
+    new Date().toISOString();
+
+  const result = await call('session.get', { sessionId });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'NOT_FOUND');
+  assert.equal(result.data, undefined);
+});
+
+test('owner cannot modify an expired session', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+  const { started, view } = await startSession(call);
+  const sessionId = started.data.sessionId;
+
+  store.sessions.get(sessionId).expiresAt =
+    new Date(Date.now() - 60000).toISOString();
+
+  const before = JSON.stringify(store.sessions.get(sessionId));
+
+  const result = await call('session.answer', {
+    sessionId,
+    questionId: view.question.id,
+    answer: 'Unauthorized change',
+    version: view.version
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'NOT_FOUND');
+  assert.equal(JSON.stringify(store.sessions.get(sessionId)), before);
+});
+
+test('owner cannot modify a deleted session', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+  const { started, view } = await startSession(call);
+  const sessionId = started.data.sessionId;
+
+  store.sessions.get(sessionId).deletedAt =
+    new Date().toISOString();
+
+  const before = JSON.stringify(store.sessions.get(sessionId));
+
+  const result = await call('session.answer', {
+    sessionId,
+    questionId: view.question.id,
+    answer: 'Unauthorized change',
+    version: view.version
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'NOT_FOUND');
+  assert.equal(JSON.stringify(store.sessions.get(sessionId)), before);
+});
+
+test('panel does not expose an expired session', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+  const { started } = await startSession(call);
+
+  store.sessions.get(started.data.sessionId).expiresAt =
+    new Date(Date.now() - 60000).toISOString();
+
+  const result = await call('panel.open');
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.session, null);
+});
+
+test('panel does not expose a deleted session', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+  const { started } = await startSession(call);
+
+  store.sessions.get(started.data.sessionId).deletedAt =
+    new Date().toISOString();
+
+  const result = await call('panel.open');
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.session, null);
+});
+
+test('starting after expiration creates a new session', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+  const { started } = await startSession(call);
+  const oldId = started.data.sessionId;
+
+  store.sessions.get(oldId).expiresAt =
+    new Date(Date.now() - 60000).toISOString();
+
+  const result = await call('session.start', {
+    requestId: 'r2'
+  });
+
+  assert.equal(result.ok, true);
+  assert.notEqual(result.data.sessionId, oldId);
+});
+
+test('starting after deletion creates a new session', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+  const { started } = await startSession(call);
+  const oldId = started.data.sessionId;
+
+  store.sessions.get(oldId).deletedAt =
+    new Date().toISOString();
+
+  const result = await call('session.start', {
+    requestId: 'r2'
+  });
+
+  assert.equal(result.ok, true);
+  assert.notEqual(result.data.sessionId, oldId);
+});
+
+test('owner can retrieve a session with a future expiration date', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+  const { started } = await startSession(call);
+  const sessionId = started.data.sessionId;
+
+  store.sessions.get(sessionId).expiresAt =
+    new Date(Date.now() + 3600000).toISOString();
+
+  const result = await call('session.get', { sessionId });
+
+  assert.equal(result.ok, true);
+  assert.ok(result.data.question);
+});
+
+test('owner can retrieve and modify a session with SQL UTC DATETIME expiration', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+  const { started, view } = await startSession(call);
+  const sessionId = started.data.sessionId;
+
+  store.sessions.get(sessionId).expiresAt = '2099-01-01 00:00:00.000';
+
+  const read = await call('session.get', { sessionId });
+  assert.equal(read.ok, true);
+  assert.ok(read.data.question);
+
+  const answered = await call('session.answer', {
+    sessionId,
+    questionId: view.question.id,
+    answer: 'A',
+    version: view.version,
+  });
+
+  assert.equal(answered.ok, true);
+  assert.equal(answered.data.version, view.version + 1);
+});
+
+test('owner cannot retrieve a session with expired SQL UTC DATETIME expiration', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+  const { started } = await startSession(call);
+  const sessionId = started.data.sessionId;
+
+  store.sessions.get(sessionId).expiresAt = '2000-01-01 00:00:00.000';
+
+  const result = await call('session.get', { sessionId });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'NOT_FOUND');
+});
+
+// SEC-04: runtime restricted-source revalidation and protected draft/job access.
+
+const securedSetup = ({ permission = { ok: true, data: { canEdit: true } }, revalidateSources } = {}) => {
+  let canEditIssueCalls = 0;
+  let sourceChecks = 0;
+  const canEditIssue = async () => {
+    canEditIssueCalls += 1;
+    return typeof permission === 'function' ? permission() : permission;
+  };
+  const revalidator = revalidateSources || (async () => {
+    sourceChecks += 1;
+    return { ok: true, data: { allSourcesVerified: true } };
+  });
+  const result = setup({ canEditIssue, revalidateSources: revalidator });
+  return {
+    ...result,
+    stats: () => ({ canEditIssueCalls, sourceChecks }),
+  };
+};
+
+test('session.get, session.answer and criteria.getDraft recheck Jira permission and restricted sources', async () => {
+  const { as, stats } = securedSetup();
+  const call = as('alice');
+  const { started, view } = await startSession(call);
+  const sessionId = started.data.sessionId;
+
+  const beforeGet = stats();
+  const got = await call('session.get', { sessionId });
+  const afterGet = stats();
+  assert.equal(got.ok, true);
+  assert.equal(got.data.id, sessionId);
+  assert.equal(afterGet.canEditIssueCalls, beforeGet.canEditIssueCalls + 1);
+  assert.equal(afterGet.sourceChecks, beforeGet.sourceChecks + 1);
+
+  const beforeAnswer = stats();
+  const answered = await call('session.answer', {
+    sessionId,
+    questionId: view.question.id,
+    answer: 'Yes',
+    version: view.version,
+  });
+  const afterAnswer = stats();
+  assert.equal(answered.ok, true);
+  assert.equal(answered.data.version, view.version + 1);
+  assert.equal(afterAnswer.canEditIssueCalls, beforeAnswer.canEditIssueCalls + 1);
+  assert.equal(afterAnswer.sourceChecks, beforeAnswer.sourceChecks + 1);
+
+  const drafted = await call('criteria.draft', { sessionId, requestId: 'r-draft' });
+  assert.equal(drafted.ok, true);
+  assert.ok(drafted.data.jobId);
+
+  const beforeDraftRead = stats();
+  const draft = await call('criteria.getDraft', { sessionId });
+  const afterDraftRead = stats();
+  assert.equal(draft.ok, true);
+  assert.equal(draft.data.sessionId, sessionId);
+  assert.deepEqual(draft.data.criteria, [
+    { id: 'c1', text: 'The user can request a model recommendation from the ticket.', sourceIds: [] },
+    { id: 'c2', text: 'The app explains the recommendation using capability and cost information.', sourceIds: [] },
+    { id: 'c3', text: 'When information is missing, the app names the gap instead of inventing a reason.', sourceIds: [] },
+  ]);
+  assert.deepEqual(draft.data.openDecisions, [{ id: 'd1', text: 'Decide how to handle unavailable models.' }]);
+  assert.equal(afterDraftRead.canEditIssueCalls, beforeDraftRead.canEditIssueCalls + 1);
+  assert.equal(afterDraftRead.sourceChecks, beforeDraftRead.sourceChecks + 1);
+});
+
+test('revoked Jira access blocks reads and writes after a session was started', async () => {
+  let allowed = true;
+  const { as } = securedSetup({ permission: () => ({
+    ok: true,
+    data: { canEdit: allowed },
+  }) });
+  const call = as('alice');
+  const { started, view } = await startSession(call);
+  const originalVersion = (await call('session.get', { sessionId: started.data.sessionId })).data.version;
+  allowed = false;
+
+  assert.equal((await call('session.get', { sessionId: started.data.sessionId })).error.code, 'ACCESS_DENIED');
+  const changed = await call('session.answer', {
+    sessionId: started.data.sessionId,
+    questionId: view.question.id,
+    answer: 'secret answer',
+    version: originalVersion,
+  });
+  assert.equal(changed.error.code, 'ACCESS_DENIED');
+  assert.equal(changed.data, undefined);
+  assert.equal((await call('criteria.draft', { sessionId: started.data.sessionId })).error.code, 'ACCESS_DENIED');
+  assert.equal((await call('criteria.getDraft', { sessionId: started.data.sessionId })).error.code, 'ACCESS_DENIED');
+  assert.equal((await call('job.status', { jobId: started.data.jobId })).error.code, 'ACCESS_DENIED');
+
+  allowed = true;
+  const unchanged = (await call('session.get', { sessionId: started.data.sessionId })).data;
+  assert.equal(unchanged.version, originalVersion);
+  assert.equal(unchanged.answered.length, 0);
+});
+
+test('restricted-source revalidation failure blocks protected operations without changes', async () => {
+  let verify = true;
+  const { as, drafts } = securedSetup({
+    revalidateSources: async () => ({
+      ok: verify,
+      data: verify ? { allSourcesVerified: true } : undefined,
+      error: verify ? undefined : { code: 'ACCESS_DENIED' },
+    }),
+  });
+  const call = as('alice');
+  const { started } = await startSession(call);
+  const sessionId = started.data.sessionId;
+  const originalVersion = (await call('session.get', { sessionId })).data.version;
+
+  const drafted = await call('criteria.draft', { sessionId, requestId: 'r-draft' });
+  assert.equal(drafted.ok, true);
+  const beforeDenied = await call('criteria.getDraft', { sessionId });
+  assert.equal(beforeDenied.ok, true);
+  assert.equal(beforeDenied.data.sessionId, sessionId);
+  assert.deepEqual(beforeDenied.data.criteria, [
+    { id: 'c1', text: 'The user can request a model recommendation from the ticket.', sourceIds: [] },
+    { id: 'c2', text: 'The app explains the recommendation using capability and cost information.', sourceIds: [] },
+    { id: 'c3', text: 'When information is missing, the app names the gap instead of inventing a reason.', sourceIds: [] },
+  ]);
+  assert.deepEqual(beforeDenied.data.openDecisions, [{ id: 'd1', text: 'Decide how to handle unavailable models.' }]);
+
+  verify = false;
+
+  const blocked = await call('criteria.draft', { sessionId });
+  assert.equal(blocked.error.code, 'ACCESS_DENIED');
+  assert.equal(blocked.data, undefined);
+  assert.equal((await call('session.get', { sessionId })).error.code, 'ACCESS_DENIED');
+
+  const deniedDraft = await call('criteria.getDraft', { sessionId });
+  assert.equal(deniedDraft.ok, false);
+  assert.equal(deniedDraft.error.code, 'ACCESS_DENIED');
+  assert.equal(deniedDraft.data, undefined);
+  assert.equal('criteria' in deniedDraft, false);
+  assert.equal('openDecisions' in deniedDraft, false);
+  assert.equal('sessionId' in deniedDraft, false);
+
+  assert.equal((await call('job.status', { jobId: started.data.jobId })).error.code, 'ACCESS_DENIED');
+  assert.equal(drafts.rows.length, 1);
+
+  verify = true;
+  const restored = await call('criteria.getDraft', { sessionId });
+  assert.equal(restored.ok, true);
+  assert.deepEqual(restored.data, beforeDenied.data);
+  assert.equal((await call('session.get', { sessionId })).data.version, originalVersion);
+  assert.equal(drafts.rows.length, 1);
+});
+
+test('cross-site, cross-ticket and cross-owner draft and job access returns NOT_FOUND', async () => {
+  const { as, handlers } = setup();
+  const { started } = await startSession(as('alice'));
+  const sessionId = started.data.sessionId;
+  const drafted = await as('alice')('criteria.draft', { sessionId, requestId: 'r1' });
+  assert.equal(drafted.ok, true);
+
+  const otherSite = (operation, payload) => handlers[operation]({
+    context: { accountId: 'alice', cloudId: 'site-2', extension: { issue: { key: 'PI-1' } } },
+    payload,
+  });
+  const otherTicket = as('alice', 'PI-2');
+  const otherOwner = as('bob');
+
+  for (const call of [otherSite, otherTicket, otherOwner]) {
+    assert.equal((await call('criteria.getDraft', { sessionId })).error.code, 'NOT_FOUND');
+    assert.equal((await call('criteria.draft', { sessionId })).error.code, 'NOT_FOUND');
+    assert.equal((await call('job.status', { jobId: started.data.jobId })).error.code, 'NOT_FOUND');
+  }
+
+  const draftJob = drafted.data.jobId;
+  assert.equal((await otherSite('job.status', { jobId: draftJob })).error.code, 'NOT_FOUND');
+  assert.equal((await otherTicket('job.status', { jobId: draftJob })).error.code, 'NOT_FOUND');
+  assert.equal((await otherOwner('job.status', { jobId: draftJob })).error.code, 'NOT_FOUND');
+});
+
+test('expired or deleted parent session blocks draft and job access', async () => {
+  const { as, store, drafts } = setup();
+  const call = as('alice');
+  const { started } = await startSession(call);
+  const sessionId = started.data.sessionId;
+  await call('criteria.draft', { sessionId, requestId: 'r1' });
+
+  store.sessions.get(sessionId).expiresAt = new Date(Date.now() - 1000).toISOString();
+  assert.equal((await call('criteria.getDraft', { sessionId })).error.code, 'NOT_FOUND');
+  assert.equal((await call('criteria.draft', { sessionId })).error.code, 'NOT_FOUND');
+  assert.equal((await call('job.status', { jobId: started.data.jobId })).error.code, 'NOT_FOUND');
+  assert.equal(drafts.rows.length, 1);
+
+  store.sessions.get(sessionId).expiresAt = null;
+  store.sessions.get(sessionId).deletedAt = new Date().toISOString();
+  assert.equal((await call('criteria.getDraft', { sessionId })).error.code, 'NOT_FOUND');
+  assert.equal((await call('criteria.draft', { sessionId })).error.code, 'NOT_FOUND');
+  assert.equal((await call('job.status', { jobId: started.data.jobId })).error.code, 'NOT_FOUND');
+  assert.equal(drafts.rows.length, 1);
+});
+
+test('malformed trusted context blocks job and draft operations before data access', async () => {
+  const { handlers, store, jobs, drafts } = setup();
+  const counts = {
+    findActiveOrPausedSession: 0,
+    findLatestSession: 0,
+    getSessionById: 0,
+    createSession: 0,
+    updateSessionWithVersion: 0,
+    getJob: 0,
+    createSucceededJob: 0,
+    saveDraft: 0,
+    getLatestDraft: 0,
+  };
+  for (const name of ['findActiveOrPausedSession', 'findLatestSession', 'getSessionById', 'createSession', 'updateSessionWithVersion']) {
+    const original = store[name].bind(store);
+    store[name] = async (...args) => { counts[name] += 1; return original(...args); };
+  }
+  for (const name of ['getJob', 'createSucceededJob']) {
+    const original = jobs[name].bind(jobs);
+    jobs[name] = async (...args) => { counts[name] += 1; return original(...args); };
+  }
+  for (const name of ['saveDraft', 'getLatestDraft']) {
+    const original = drafts[name].bind(drafts);
+    drafts[name] = async (...args) => { counts[name] += 1; return original(...args); };
+  }
+
+  const badContexts = [
+    { accountId: 'alice', cloudId: '', extension: { issue: { key: 'PI-1' } } },
+    { cloudId: 'site-1', extension: { issue: { key: 'PI-1' } } },
+    { accountId: 'alice', cloudId: 'site-1', extension: { issue: { key: 'PI-1/../search' } } },
+  ];
+
+  for (const context of badContexts) {
+    for (const operation of ['job.status', 'criteria.getDraft', 'criteria.draft']) {
+      const result = await handlers[operation]({ context, payload: { jobId: 'id-1', sessionId: 'id-1' } });
+      assert.equal(result.error.code, 'ACCESS_DENIED');
+      assert.equal(result.data, undefined);
+      assert.deepEqual(counts, {
+        findActiveOrPausedSession: 0,
+        findLatestSession: 0,
+        getSessionById: 0,
+        createSession: 0,
+        updateSessionWithVersion: 0,
+        getJob: 0,
+        createSucceededJob: 0,
+        saveDraft: 0,
+        getLatestDraft: 0,
+      });
+    }
+  }
+  assert.equal(store.sessions.size, 0);
+  assert.equal(jobs.jobs.size, 0);
+  assert.equal(drafts.rows.length, 0);
+});
+
+test('missing authorization dependencies deny session access and block changes', async () => {
+  const dependencies = [
+    [null, null],
+    [async () => ({ ok: true, data: { canEdit: true } }), null],
+    [null, async () => ({ ok: true, data: { allSourcesVerified: true } })],
+    [{}, {}],
+  ];
+
+  for (const [canEditIssue, revalidateSources] of dependencies) {
+    const { as, store } = setup({ canEditIssue, revalidateSources });
+    const sessionId = 'guarded-session';
+    await store.createSession({
+      sessionId,
+      siteId: 'site-1',
+      ticketKey: 'PI-1',
+      ownerAccountId: 'alice',
+      status: 'active',
+      version: 1,
+      questions: [{ id: 'guarded-q1', ordinal: 0, text: 'Question?', why: '', state: 'unanswered' }],
+    });
+
+    const read = await as('alice')('session.get', { sessionId });
+    assert.equal(read.error.code, 'ACCESS_DENIED');
+    assert.equal(read.data, undefined);
+
+    const changed = await as('alice')('session.answer', {
+      sessionId,
+      questionId: 'guarded-q1',
+      answer: 'must not be saved',
+      version: 1,
+    });
+    assert.equal(changed.error.code, 'ACCESS_DENIED');
+    assert.equal(changed.data, undefined);
+    assert.equal(store.sessions.get(sessionId).version, 1);
+    assert.equal(store.sessions.get(sessionId).questions[0].state, 'unanswered');
+  }
+});
+
+test('panel.open does not expose saved session metadata when sources cannot be verified', async () => {
+  const { as, store } = setup({
+    revalidateSources: async () => ({ ok: false, error: { code: 'ACCESS_DENIED' } }),
+  });
+  await store.createSession({
+    sessionId: 'panel-session',
+    siteId: 'site-1',
+    ticketKey: 'PI-1',
+    ownerAccountId: 'alice',
+    status: 'active',
+    version: 1,
+    questions: [],
+  });
+
+  const result = await as('alice')('panel.open');
+  assert.equal(result.error.code, 'ACCESS_DENIED');
+  assert.equal(result.data, undefined);
+});
+
+test('session.start fails closed before creating a session when sources cannot be verified', async () => {
+  const { as, store } = setup({
+    revalidateSources: async () => ({ ok: false, error: { code: 'ACCESS_DENIED' } }),
+  });
+
+  const result = await as('alice')('session.start', { requestId: 'r1' });
+  assert.equal(result.error.code, 'ACCESS_DENIED');
+  assert.equal(result.data, undefined);
+  assert.equal(store.sessions.size, 0);
 });

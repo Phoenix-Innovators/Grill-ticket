@@ -24,6 +24,8 @@ function toDomainSession(row, questionRows) {
     ownerAccountId: row.owner_account_id,
     status: row.status,
     currentQuestionId: row.current_question_id,
+    deletedAt: row.deleted_at ?? null,
+    expiresAt: row.expires_at,
     clarity,
     // Forge SQL can return numbers as strings, so convert them before comparing versions.
     version: Number(row.version),
@@ -41,13 +43,16 @@ function toDomainSession(row, questionRows) {
 export async function findActiveOrPausedSession({ siteId, ticketKey, ownerAccountId }, deps) {
   await ensureSchemaReady(deps);
   const res = await sql
+    
     .prepare(
       `SELECT * FROM grill_sessions
        WHERE site_id = ? AND ticket_key = ? AND owner_account_id = ?
          AND deleted_at IS NULL
+         AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP(3))
          AND status IN ('active', 'paused')
        ORDER BY updated_at DESC LIMIT 1`
     )
+
     .bindParams(siteId, ticketKey, ownerAccountId)
     .execute();
 
@@ -61,12 +66,15 @@ export async function findActiveOrPausedSession({ siteId, ticketKey, ownerAccoun
 export async function findLatestSession({ siteId, ticketKey, ownerAccountId }, deps) {
   await ensureSchemaReady(deps);
   const res = await sql
+   
     .prepare(
       `SELECT * FROM grill_sessions
        WHERE site_id = ? AND ticket_key = ? AND owner_account_id = ?
          AND deleted_at IS NULL
+         AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP(3))
        ORDER BY updated_at DESC LIMIT 1`
     )
+
     .bindParams(siteId, ticketKey, ownerAccountId)
     .execute();
 
@@ -76,25 +84,46 @@ export async function findLatestSession({ siteId, ticketKey, ownerAccountId }, d
   return toDomainSession(row, questions);
 }
 
-export async function getSessionById({ sessionId, siteId, ownerAccountId }, deps) {
+
+
+export async function getSessionById(
+  { sessionId, siteId, ticketKey, ownerAccountId },
+  deps
+) {
   await ensureSchemaReady(deps);
+  if (
+    typeof siteId !== 'string' || !siteId ||
+    typeof ticketKey !== 'string' || !ticketKey ||
+    typeof ownerAccountId !== 'string' || !ownerAccountId
+  ) {
+    throw new StoreError('NOT_FOUND', 'Session not found');
+  }
+
   const res = await sql
     .prepare(
       `SELECT * FROM grill_sessions
-       WHERE session_id = ? AND site_id = ? AND owner_account_id = ?
+       WHERE session_id = ?
+         AND site_id = ?
+         AND ticket_key = ?
+         AND owner_account_id = ?
          AND deleted_at IS NULL
+         AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP(3))
        LIMIT 1`
     )
-    .bindParams(sessionId, siteId, ownerAccountId)
+    .bindParams(sessionId, siteId, ticketKey, ownerAccountId)
     .execute();
 
   const row = res?.rows?.[0];
+
   if (!row) {
     throw new StoreError('NOT_FOUND', 'Session not found');
   }
+
   const questions = await loadQuestions(row.session_id);
+
   return toDomainSession(row, questions);
 }
+
 
 export async function createSession(session, deps) {
   await ensureSchemaReady(deps);
@@ -123,33 +152,57 @@ export async function createSession(session, deps) {
     )
     .execute();
 
+  
+  
   return getSessionById(
     {
       sessionId: session.sessionId,
       siteId: session.siteId,
+      ticketKey: session.ticketKey,
       ownerAccountId: session.ownerAccountId,
     },
     deps
   );
 }
 
+
+
 export async function updateSessionWithVersion(
-  { sessionId, siteId, ownerAccountId, expectedVersion, status, currentQuestionId, clarity, questions },
+  {
+    sessionId,
+    siteId,
+    ticketKey,
+    ownerAccountId,
+    expectedVersion,
+    status,
+    currentQuestionId,
+    clarity,
+    questions
+  },
   deps
 ) {
   await ensureSchemaReady(deps);
 
-  // Enforce ownership first (returns NOT_FOUND for missing or non-owner)
-  await getSessionById({ sessionId, siteId, ownerAccountId }, deps);
+  // SEC-04: Verify ownership, ticket association and session validity.
+  await getSessionById(
+    { sessionId, siteId, ticketKey, ownerAccountId },
+    deps
+  );
 
   const nextVersion = expectedVersion + 1;
+
   const updateRes = await sql
     .prepare(
       `UPDATE grill_sessions
        SET status = ?, current_question_id = ?, clarity_json = ?, version = ?,
            updated_at = CURRENT_TIMESTAMP(3), last_activity_at = CURRENT_TIMESTAMP(3)
-       WHERE session_id = ? AND site_id = ? AND owner_account_id = ?
-         AND deleted_at IS NULL AND version = ?`
+       WHERE session_id = ?
+         AND site_id = ?
+         AND ticket_key = ?
+         AND owner_account_id = ?
+         AND deleted_at IS NULL
+         AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP(3))
+         AND version = ?`
     )
     .bindParams(
       status,
@@ -158,13 +211,18 @@ export async function updateSessionWithVersion(
       nextVersion,
       sessionId,
       siteId,
+      ticketKey,
       ownerAccountId,
       expectedVersion
     )
     .execute();
 
-  // Forge SQL reports changed rows as rows.affectedRows for an UPDATE.
-  const affected = Number(updateRes?.rows?.affectedRows ?? updateRes?.rowsAffected ?? 0);
+  const affected = Number(
+    updateRes?.rows?.affectedRows ??
+    updateRes?.rowsAffected ??
+    0
+  );
+
   if (affected === 0) {
     throw new StoreError('CONFLICT', 'Session version conflict');
   }
@@ -173,7 +231,10 @@ export async function updateSessionWithVersion(
     await saveQuestions(sessionId, questions);
   }
 
-  return getSessionById({ sessionId, siteId, ownerAccountId }, deps);
+  return getSessionById(
+    { sessionId, siteId, ticketKey, ownerAccountId },
+    deps
+  );
 }
 
 async function loadQuestions(sessionId) {

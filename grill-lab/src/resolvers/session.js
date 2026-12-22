@@ -28,6 +28,7 @@ import { buildPlaceholderQuestions, clarityFor } from '../grill/placeholderQuest
 import { jobError } from '../ai/jobRunner.js';
 import { REQUEUE_AFTER_MS, STUCK_AFTER_MS } from '../ai/limits.js';
 import { enqueueAiJob } from '../ai/aiJobs.js';
+import { createSessionAccessChecker } from '../permissions/sessionAccess.mjs';
 
 // Fixed messages only: nothing from the ticket, the answers or the error itself reaches the screen.
 const ERRORS = {
@@ -72,31 +73,130 @@ const realDeps = () => ({
  * @param {object} resolver A Forge Resolver
  * @param {object} options
  * @param {(context: object) => Promise<{canView: boolean, canEdit: boolean}>} options.checkTicketAccess
+ * @param {(context: object) => Promise<object>} [options.canEditIssue] Fresh asUser issue+permission check
+ * @param {(input: object) => Promise<object>} [options.revalidateSources] Restricted-source revalidation
  * @param {object} [options.deps] Replaceable store, jobs, drafts and id maker, for tests
  */
-export function registerSessionResolvers(resolver, { checkTicketAccess, deps = realDeps() }) {
+export function registerSessionResolvers(
+  resolver,
+  { checkTicketAccess, canEditIssue, revalidateSources, deps = realDeps() },
+) {
   const { store, jobs, drafts, newId, requeue } = deps;
+  const guardReady = () =>
+    typeof canEditIssue === 'function' && typeof revalidateSources === 'function';
 
-  const caller = (context) => ({
-    siteId: context?.cloudId || 'default-site',
-    ticketKey: context?.extension?.issue?.key,
-    ownerAccountId: context?.accountId,
-  });
+
+  // SEC-04: derive caller identity only from trusted Forge context.
+  const caller = (context) => {
+    const siteId = context?.cloudId;
+    const ticketKey = context?.extension?.issue?.key;
+    const ownerAccountId = context?.accountId;
+
+    if (
+      typeof siteId !== 'string' ||
+      !siteId.trim() ||
+      typeof ownerAccountId !== 'string' ||
+      !ownerAccountId.trim() ||
+      typeof ticketKey !== 'string' ||
+      !/^[A-Z][A-Z0-9_]*-\d+$/.test(ticketKey)
+    ) {
+      throw new AccessError();
+    }
+
+    return {
+      accountId: ownerAccountId,
+      siteId,
+      ticketKey,
+      ownerAccountId
+    };
+  };
+
+
+ 
+  const ticketAccess = async (context) => {
+    // When the shared permission checker is injected, use it directly so the
+    // session guard can reuse its result without another Jira request.
+    if (typeof canEditIssue === 'function') {
+      const permission = await canEditIssue(context);
+      if (permission?.ok === true && permission?.data?.canEdit === true) {
+        return { canView: true, canEdit: true, permission };
+      }
+      if (permission?.ok === false && permission?.error?.code === 'NOT_ALLOWED') {
+        return { canView: true, canEdit: false, permission };
+      }
+      return { canView: false, canEdit: false, permission };
+    }
+    return { ...(await checkTicketAccess(context)), permission: null };
+  };
 
   const requireEdit = async (context) => {
-    const access = await checkTicketAccess(context);
-    if (!access.canEdit) throw new AccessError();
-    return caller(context);
+    const who = caller(context);
+    const access = await ticketAccess(context);
+    if (access?.canView !== true || access?.canEdit !== true) {
+      throw new AccessError();
+    }
+    return { who, access };
   };
+
 
   const view = (session) => ({ ...toView(session), clarity: clarityFor(session) });
 
   // Loads the caller's own session for this ticket. Missing and not-yours look the same.
   const loadOwn = async (who, sessionId) => {
     if (typeof sessionId !== 'string' || !sessionId) throw Object.assign(new Error(), { code: 'NOT_FOUND' });
-    const session = await store.getSessionById({ sessionId, siteId: who.siteId, ownerAccountId: who.ownerAccountId });
+    
+    const session = await store.getSessionById({
+      sessionId,
+      siteId: who.siteId,
+      ticketKey: who.ticketKey,
+      ownerAccountId: who.ownerAccountId
+    });
+
     if (session.ticketKey !== who.ticketKey) throw Object.assign(new Error(), { code: 'NOT_FOUND' });
     return session;
+  };
+
+  const requireSessionAccess = async (context, session, who, permission) => {
+    // Security dependencies are mandatory: a wiring regression must deny access,
+    // not silently fall back to weaker ticket-only checks.
+    if (!guardReady()) throw new AccessError();
+    // Reuses the same fresh permission result as ticket access; no extra Jira call.
+    const result = await createSessionAccessChecker({
+      canEditIssue: async () => permission,
+      revalidateSources,
+    })({ context, session, identity: who, sourceIds: [] });
+    if (result?.ok !== true) {
+      if (result?.error?.code === 'NOT_FOUND') throw Object.assign(new Error(), { code: 'NOT_FOUND' });
+      throw new AccessError();
+    }
+  };
+
+  // Used where there is no saved session yet, such as creating a new session.
+  // The ticket permission result is already fresh, so this only checks the
+  // restricted-source associations that the ticket check cannot verify.
+  const requireSourceVerification = async (context, who, session = {}, permission) => {
+    if (!guardReady()) throw new AccessError();
+    if (permission?.ok !== true || permission?.data?.canEdit !== true) throw new AccessError();
+    const result = await revalidateSources({
+      context,
+      session,
+      identity: who,
+      sourceIds: [],
+    });
+    if (result?.ok !== true || result?.data?.allSourcesVerified !== true) {
+      throw new AccessError();
+    }
+  };
+
+  const loadOwnForAccessWith = async (context, sessionId, who, access, permission) => {
+    const session = await loadOwn(who, sessionId);
+    await requireSessionAccess(context, session, who, permission ?? access?.permission);
+    return { who, session };
+  };
+
+  const loadOwnForAccess = async (context, sessionId) => {
+    const { who, access } = await requireEdit(context);
+    return loadOwnForAccessWith(context, sessionId, who, access, access.permission);
   };
 
   const requireVersion = (session, version) => {
@@ -107,6 +207,7 @@ export function registerSessionResolvers(resolver, { checkTicketAccess, deps = r
     store.updateSessionWithVersion({
       sessionId: current.id,
       siteId: who.siteId,
+       ticketKey: who.ticketKey,
       ownerAccountId: who.ownerAccountId,
       expectedVersion: current.version,
       status: next.status,
@@ -139,23 +240,50 @@ export function registerSessionResolvers(resolver, { checkTicketAccess, deps = r
 
   const changed = (data) => ({ ok: true, data, nextRequestId: newId() });
 
+  
   define('panel.open', async (context) => {
-    const access = await checkTicketAccess(context);
-    if (!access.canView) throw new AccessError();
-    let session = null;
-    if (access.canEdit) {
-      const who = caller(context);
-      // The latest session in any status, so a finished session can still show its results.
-      const found = await store.findLatestSession(who);
-      if (found) session = { id: found.id, status: found.status, version: found.version };
+    const who = caller(context);
+    const access = await ticketAccess(context);
+
+    if (access?.canView !== true) {
+      throw new AccessError();
     }
-    return changed({ canEdit: access.canEdit, session });
+
+    let session = null;
+
+    if (access.canEdit === true) {
+      const found = await store.findLatestSession(who);
+
+      if (found) {
+        // Saved session metadata stays private to a caller whose current
+        // Jira permission and restricted sources can still be verified.
+        await requireSessionAccess(context, found, who, access.permission);
+        session = {
+          id: found.id,
+          status: found.status,
+          version: found.version
+        };
+      }
+    }
+
+    return changed({
+      canEdit: access.canEdit === true,
+      session
+    });
   });
 
+
   define('session.start', async (context, payload) => {
-    const who = await requireEdit(context);
+    const { who, access } = await requireEdit(context);
     const existing = await store.findActiveOrPausedSession(who);
     let session = existing;
+    if (existing) {
+      await requireSessionAccess(context, existing, who, access.permission);
+    } else {
+      // No saved session exists yet, so ownership checks do not apply. Still
+      // fail closed before creating one if restricted sources are unverifiable.
+      await requireSourceVerification(context, who, {}, access.permission);
+    }
     if (existing && existing.status === SESSION_STATUS.PAUSED) {
       session = await save(who, existing, resumeSession(existing));
     }
@@ -180,14 +308,13 @@ export function registerSessionResolvers(resolver, { checkTicketAccess, deps = r
   });
 
   define('session.get', async (context, payload) => {
-    const who = await requireEdit(context);
-    return { ok: true, data: view(await loadOwn(who, payload.sessionId)) };
+    const { session } = await loadOwnForAccess(context, payload.sessionId);
+    return { ok: true, data: view(session) };
   });
 
   // Answer or skip, then move to the next open question. With none left, the session is complete.
   const respond = (rule) => async (context, payload) => {
-    const who = await requireEdit(context);
-    const current = await loadOwn(who, payload.sessionId);
+    const { who, session: current } = await loadOwnForAccess(context, payload.sessionId);
     requireVersion(current, payload.version);
     let next = rule(current, payload);
     if (!next.currentQuestionId) next = finishSession(next);
@@ -202,8 +329,7 @@ export function registerSessionResolvers(resolver, { checkTicketAccess, deps = r
   // Revisiting only reads the question. Nothing changes until a new answer is sent.
   // On a finished session it is a read-only look, so the results screen can still open a skipped question.
   define('session.revisit', async (context, payload) => {
-    const who = await requireEdit(context);
-    const current = await loadOwn(who, payload.sessionId);
+    const { session: current } = await loadOwnForAccess(context, payload.sessionId);
     requireVersion(current, payload.version);
     let question;
     let previousAnswer;
@@ -227,8 +353,7 @@ export function registerSessionResolvers(resolver, { checkTicketAccess, deps = r
   });
 
   define('session.pause', async (context, payload) => {
-    const who = await requireEdit(context);
-    const current = await loadOwn(who, payload.sessionId);
+    const { who, session: current } = await loadOwnForAccess(context, payload.sessionId);
     requireVersion(current, payload.version);
     const next = pauseSession(current);
     const saved = next === current ? current : await save(who, current, next);
@@ -236,8 +361,7 @@ export function registerSessionResolvers(resolver, { checkTicketAccess, deps = r
   });
 
   define('session.finish', async (context, payload) => {
-    const who = await requireEdit(context);
-    const current = await loadOwn(who, payload.sessionId);
+    const { who, session: current } = await loadOwnForAccess(context, payload.sessionId);
     requireVersion(current, payload.version);
     const next = finishSession(current);
     const saved = next === current ? current : await save(who, current, next);
@@ -256,9 +380,10 @@ export function registerSessionResolvers(resolver, { checkTicketAccess, deps = r
 
   // Saves the criteria and open decisions from the caller's own session.
   // If the session already has a draft, it is reused instead of saving another version (#168).
+ 
+  
   define('criteria.draft', async (context, payload) => {
-    const who = await requireEdit(context);
-    const session = await loadOwn(who, payload.sessionId);
+    const { who, session } = await loadOwnForAccess(context, payload.sessionId);
     if (!(await findDraft(who, session.id))) {
       const { criteria, openDecisions } = buildPlaceholderDraft(session);
       await drafts.saveDraft({
@@ -277,20 +402,28 @@ export function registerSessionResolvers(resolver, { checkTicketAccess, deps = r
 
   // The caller's own draft for the session on screen: the `sessionId` sent, or else their latest session.
   // People who can only view the ticket have no draft to see.
+  
   define('criteria.getDraft', async (context, payload) => {
-    const access = await checkTicketAccess(context);
-    if (!access.canView) throw new AccessError();
-    if (!access.canEdit) throw Object.assign(new Error(), { code: 'NOT_FOUND' });
     const who = caller(context);
-    let sessionId = typeof payload.sessionId === 'string' && payload.sessionId ? payload.sessionId : null;
-    if (sessionId) {
-      sessionId = (await loadOwn(who, sessionId)).id;
+    const access = await ticketAccess(context);
+    if (access?.canView !== true) {
+      throw new AccessError();
+    }
+    if (access?.canEdit !== true) {
+      throw Object.assign(new Error(), { code: 'NOT_FOUND' });
+    }
+
+    let session;
+    if (typeof payload.sessionId === 'string' && payload.sessionId) {
+      session = (await loadOwnForAccessWith(context, payload.sessionId, who, access, access.permission)).session;
     } else {
       const latest = await store.findLatestSession(who);
       if (!latest) throw Object.assign(new Error(), { code: 'NOT_FOUND' });
-      sessionId = latest.id;
+      await requireSessionAccess(context, latest, who, access.permission);
+      session = latest;
     }
-    const draft = await findDraft(who, sessionId);
+
+    const draft = await findDraft(who, session.id);
     if (!draft) throw Object.assign(new Error(), { code: 'NOT_FOUND' });
     return {
       ok: true,
@@ -304,9 +437,17 @@ export function registerSessionResolvers(resolver, { checkTicketAccess, deps = r
   });
 
   define('job.status', async (context, payload) => {
-    const who = await requireEdit(context);
+    const { who, access } = await requireEdit(context);
     if (typeof payload.jobId !== 'string' || !payload.jobId) throw Object.assign(new Error(), { code: 'NOT_FOUND' });
+
+    // The job store returns the parent sessionId from the persisted job input;
+    // never trust a sessionId supplied in the resolver payload.
     let job = await jobs.getJob({ jobId: payload.jobId, ...who });
+    if (typeof job.sessionId !== 'string' || !job.sessionId) {
+      throw Object.assign(new Error(), { code: 'NOT_FOUND' });
+    }
+    const session = await loadOwn(who, job.sessionId);
+    await requireSessionAccess(context, session, who, access.permission);
     // A job still running long after its deadline was lost (for example, the worker stopped).
     // Its outcome is unknown, so it becomes unconfirmed and is not retried automatically (#77).
     if (job.state === 'running' && job.runningSeconds * 1000 > STUCK_AFTER_MS) {
