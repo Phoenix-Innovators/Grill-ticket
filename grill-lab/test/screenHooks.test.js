@@ -258,3 +258,35 @@ test('screen errors discard provider messages, headers and unrecognized codes', 
     assert.equal(safe.code, code === 'AI_FAILED' ? code : 'UNKNOWN');
   }
 });
+
+// #169: with AI on, panel.open says so, and a turn that answers offer_draft adds no question.
+test('with AI on, the hook knows it, and an offer_draft turn shows that the AI is ready to draft', async () => {
+  let offer = true;
+  const call = async (operation) => {
+    if (operation === 'panel.open') return ok({ canEdit: true, session: null, aiMode: true });
+    if (operation === 'session.start') return ok({ sessionId: 'gs-1', jobId: 'job-1' });
+    if (operation === 'job.status') return ok({ state: 'succeeded', result: offer ? { offerDraft: true, type: 'question' } : { type: 'question' } });
+    if (operation === 'session.get') return ok(session(offer ? null : q1, 2));
+    return ok({});
+  };
+  const grill = await renderHook(() => useGrillSession(call, { pollMs: 0 }));
+  await settle();
+  assert.equal(grill().aiMode, true);
+  await act(() => grill().start());
+  assert.equal(grill().readyToDraft, true);
+  assert.equal(grill().activeQuestion, null);
+
+  // A later turn that asks a question clears it.
+  offer = false;
+  await act(() => grill().start());
+  assert.equal(grill().readyToDraft, false);
+  assert.equal(grill().activeQuestion.id, 'q1');
+});
+
+test('without aiMode from panel.open, the hook stays in sample mode', async () => {
+  const call = async (operation) => (operation === 'panel.open' ? ok({ canEdit: true, session: null }) : ok({}));
+  const grill = await renderHook(() => useGrillSession(call, { pollMs: 0 }));
+  await settle();
+  assert.equal(grill().aiMode, false);
+  assert.equal(grill().readyToDraft, false);
+});

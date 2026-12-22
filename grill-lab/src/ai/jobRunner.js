@@ -54,7 +54,8 @@ const withDeadline = (operation, ms) => {
  * @typedef {object} JobHandler
  * @property {(job: object) => Promise<boolean>} isStillWanted False if the work was deleted or replaced
  * @property {(job: object) => Promise<{ok: boolean, result?: any, code?: string}>} call Calls the AI once
- * @property {(job: object, result: any) => Promise<void>} save Saves the checked result
+ * @property {(job: object, result: any) => Promise<object|void>} save Saves the checked result
+ * @property {(job: object) => boolean} [isReady] False if the call can't be made (checked before counting)
  */
 
 /**
@@ -108,6 +109,9 @@ export async function runAiJob(
       return await finish('succeeded', 'dropped', { result: { type: job.type, dropped: true } });
     }
 
+    // #169: a handler that can't call (for example, no API key) fails before a call is counted.
+    if (handler.isReady && !handler.isReady(job)) return await finish('failed', 'not_ready', { errorCode: 'AI_FAILED' });
+
     const reservation = await counter.reserve(now());
     if (!reservation.ok) return await finish('failed', 'limit_reached', { errorCode: 'AI_LIMIT_REACHED' });
 
@@ -139,8 +143,10 @@ export async function runAiJob(
       return await finish('succeeded', 'dropped_late', { result: { type: job.type, dropped: true } });
     }
 
-    await withDeadline(() => handler.save(job, reply.result), left());
-    return await finish('succeeded', 'succeeded', { result: { type: job.type } });
+    // #169: save may return a small, safe marker (for example { offerDraft: true } or { dropped: true }).
+    const saved = await withDeadline(() => handler.save(job, reply.result), left());
+    const marker = saved && typeof saved === 'object' ? saved : {};
+    return await finish('succeeded', 'succeeded', { result: { ...marker, type: job.type } });
   } catch (err) {
     if (!claimed) {
       // Nothing was claimed and the AI was not called, so the queue can safely deliver it again.

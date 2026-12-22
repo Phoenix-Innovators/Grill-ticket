@@ -14,10 +14,6 @@ import { useBackend } from './useBackend';
 // Don't commit that change.
 const USE_MOCK = false;
 
-// The resolvers still use fixed sample questions and criteria until the AI is connected.
-// Change to true then, which removes the preview note.
-const AI_CONNECTED = false;
-
 // Hidden in v1 because its guidance is still sample data. Change to true for v2 (#61).
 const SHOW_CONTEXT_LAB = false;
 // v2 Grill controls (End session, Draft criteria now, Ask about this question,
@@ -52,10 +48,12 @@ const App = () => {
   // The Grill session stays on screen while results are open, so unsent answers are never lost.
   const grillMyTicket = (
     <Stack space="space.200">
+      {/* The preview note is inside GrillSession: it depends on whether the AI is on (panel.open aiMode). */}
       <GrillSession
         call={call}
         onDraftCriteria={() => setShowResults(true)}
         showV2Controls={SHOW_V2_GRILL_CONTROLS}
+        isMock={USE_MOCK}
       />
       {showResults && <CriteriaResults call={call} onBack={() => setShowResults(false)} />}
     </Stack>
@@ -66,13 +64,6 @@ const App = () => {
   // The final panel layout is open gap G13 and FE-01 (#32), which may replace this.
   return (
     <Stack space="space.200">
-      {!AI_CONNECTED && (
-        <Text size="small" color="color.text.subtle">
-          {USE_MOCK
-            ? 'Preview: no AI is connected yet, so questions and results are sample data. Your session and results are saved only in this browser.'
-            : 'Preview: no AI is connected yet, so questions and results are sample data. Your session and results are saved in Grill Lab.'}
-        </Text>
-      )}
       {SHOW_CONTEXT_LAB ? (
         <Tabs id="grill-lab-tabs">
           <TabList>

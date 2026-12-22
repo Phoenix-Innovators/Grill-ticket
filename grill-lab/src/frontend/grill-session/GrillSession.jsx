@@ -53,6 +53,14 @@ const ErrorPanel = ({ error, isBusy, grill }) => {
   );
 };
 
+// The note above the session while questions are sample data. With the AI on (aiMode) there is no note.
+const previewNote = (aiMode, isMock) => {
+  if (aiMode) return null;
+  return isMock
+    ? 'Preview: no AI is connected yet, so questions and results are sample data. Your session and results are saved only in this browser.'
+    : 'Preview: no AI is connected yet, so questions and results are sample data. Your session and results are saved in Grill Lab.';
+};
+
 /**
  * The whole Grill session: start, continue, question and complete states.
  *
@@ -60,8 +68,9 @@ const ErrorPanel = ({ error, isBusy, grill }) => {
  * @param {Function} onDraftCriteria Opens criteria review, which is a separate screen
  * @param {boolean} showV2Controls When true, shows End session, Draft criteria now,
  *   Ask about this question, and Revisit on answered questions (#136)
+ * @param {boolean} isMock True when the screens run on the browser mocks (changes the preview note)
  */
-export const GrillSession = ({ call, onDraftCriteria, showV2Controls = false }) => {
+export const GrillSession = ({ call, onDraftCriteria, showV2Controls = false, isMock = false }) => {
   const grill = useGrillSession(call);
   const { phase, session, busy, error, notice, revisiting, activeQuestion } = grill;
   const isBusy = Boolean(busy);
@@ -144,10 +153,14 @@ export const GrillSession = ({ call, onDraftCriteria, showV2Controls = false }) 
           <Text>
             Find gaps, question assumptions and draft clear acceptance criteria. Nothing runs until you start.
           </Text>
-          <Text>
-            AI uses the ticket title, description, status and your answers and skips.
-            External AI testing uses made-up examples only. This preview sends nothing to AI.
-          </Text>
+          {grill.aiMode ? (
+            <Text>The AI asks clarifying questions and drafts acceptance criteria from your answers and skips.</Text>
+          ) : (
+            <Text>
+              AI uses the ticket title, description, status and your answers and skips.
+              External AI testing uses made-up examples only. This preview sends nothing to AI.
+            </Text>
+          )}
           {startButton('Start Grill session')}
         </Stack>
       );
@@ -231,6 +244,22 @@ export const GrillSession = ({ call, onDraftCriteria, showV2Controls = false }) 
       );
     }
 
+    // The AI said it knows enough (offer_draft), so it asked nothing new. Only Finish ends the session.
+    if (grill.readyToDraft) {
+      return (
+        <Stack space="space.150">
+          <SectionMessage appearance="success" title="Ready to draft acceptance criteria">
+            <Text>
+              The AI has enough to draft acceptance criteria. Select Finish to see them. Skipped questions stay
+              as open questions.
+            </Text>
+          </SectionMessage>
+          {finishButton}
+          {v2Actions('default')}
+        </Stack>
+      );
+    }
+
     // Started, but there is no question to show, for example because the AI failed.
     return (
       <Stack space="space.150">
@@ -244,6 +273,9 @@ export const GrillSession = ({ call, onDraftCriteria, showV2Controls = false }) 
 
   return (
     <Stack space="space.200">
+      {previewNote(grill.aiMode, isMock) && (
+        <Text size="small" color="color.text.subtle">{previewNote(grill.aiMode, isMock)}</Text>
+      )}
       <Stack space="space.050">
         <Inline spread="space-between" alignBlock="center" space="space.100">
           <Heading as="h2" size="medium">Clarify the work</Heading>

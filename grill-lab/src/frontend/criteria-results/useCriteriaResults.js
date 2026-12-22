@@ -3,6 +3,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// How long the screen waits for an AI job: the job's 2-minute limit (src/ai/limits.js), plus time
+// waiting in the queue, plus a margin. Measured by the clock, because each check also takes time.
+const AI_WAIT_MS = 210 * 1000;
+
 /**
  * v1 results: the AI's suggested acceptance criteria and open questions, read-only.
  * Saved results are loaded as they are; the AI is only asked when there are none yet.
@@ -10,9 +14,9 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  *
  * @param {(operation: string, payload?: object) => Promise<object>} call
  *   Sends one operation from docs/backend-interfaces.md. Pass the mock or the real backend.
- * @param {{pollMs?: number, maxPolls?: number}} options
+ * @param {{pollMs?: number, maxPolls?: number, maxWaitMs?: number}} options
  */
-export const useCriteriaResults = (call, { pollMs = 1000, maxPolls = 90 } = {}) => {
+export const useCriteriaResults = (call, { pollMs = 1000, maxPolls = 400, maxWaitMs = AI_WAIT_MS } = {}) => {
     // 'loading' until access and saved results are checked, then 'ready' or 'blocked'.
     const [phase, setPhase] = useState('loading');
     const [canEdit, setCanEdit] = useState(false);
@@ -38,7 +42,8 @@ export const useCriteriaResults = (call, { pollMs = 1000, maxPolls = 90 } = {}) 
     );
 
     const waitForJob = async (jobId) => {
-        for (let i = 0; i < maxPolls; i += 1) {
+        const startedAt = Date.now();
+        for (let i = 0; i < maxPolls && Date.now() - startedAt < maxWaitMs; i += 1) {
             const job = await send('job.status', { jobId });
             if (job.state === 'succeeded') return job.result;
             if (job.state === 'failed' || job.state === 'unconfirmed') throw toScreenError(job.error);

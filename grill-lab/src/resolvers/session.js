@@ -6,7 +6,8 @@
 //   session.get, session.revisit, session.pause, session.finish, job.status
 //   criteria.draft -> { jobId }   criteria.getDraft -> { version, sessionId, criteria, openDecisions }
 //   (a draft belongs to one session; criteria.draft reuses the session's draft if it has one)
-// PR 1 has no AI: questions and criteria come from fixed lists, and each job is saved as finished.
+// With AI_ENABLED off, questions and criteria come from fixed lists, and each job is saved as finished.
+// With it on (#169), session.start, answer, skip and criteria.draft queue AI jobs (see the job rules below).
 // Request receipts are v2 (moved Dec 18, 2026), so they are not used here.
 
 import crypto from 'node:crypto';
@@ -27,7 +28,8 @@ import { buildPlaceholderDraft } from '../grill/placeholderCriteria.js';
 import { buildPlaceholderQuestions, clarityFor } from '../grill/placeholderQuestions.js';
 import { jobError } from '../ai/jobRunner.js';
 import { REQUEUE_AFTER_MS, STUCK_AFTER_MS } from '../ai/limits.js';
-import { enqueueAiJob } from '../ai/aiJobs.js';
+import { enqueueAiJob, startAiJob } from '../ai/aiJobs.js';
+import { aiConfig } from '../ai/aiConfig.js';
 import { createSessionAccessChecker } from '../permissions/sessionAccess.mjs';
 
 // Fixed messages only: nothing from the ticket, the answers or the error itself reaches the screen.
@@ -67,7 +69,12 @@ const realDeps = () => ({
   drafts: draftStore,
   newId: () => crypto.randomUUID(),
   requeue: (jobId) => enqueueAiJob(jobId),
+  // #169: with AI_ENABLED off (the default) the fixed placeholder questions and criteria are used.
+  ai: { enabled: () => aiConfig().enabled, startJob: startAiJob },
 });
+
+const AREAS = ['goal', 'behavior', 'dependencies', 'constraints', 'definition_of_done'];
+const defaultClarity = () => AREAS.map((area) => ({ area, state: 'needs_attention' }));
 
 /**
  * @param {object} resolver A Forge Resolver
@@ -82,6 +89,7 @@ export function registerSessionResolvers(
   { checkTicketAccess, canEditIssue, revalidateSources, deps = realDeps() },
 ) {
   const { store, jobs, drafts, newId, requeue } = deps;
+  const ai = deps.ai ?? { enabled: () => false, startJob: null };
   const guardReady = () =>
     typeof canEditIssue === 'function' && typeof revalidateSources === 'function';
 
@@ -139,7 +147,10 @@ export function registerSessionResolvers(
   };
 
 
-  const view = (session) => ({ ...toView(session), clarity: clarityFor(session) });
+  // With AI on, the clarity comes from the AI's last answer. The placeholder map only fits placeholder questions.
+  const storedClarity = (session) => (Array.isArray(session.clarity) && session.clarity.length ? session.clarity : defaultClarity());
+  const clarityOf = (session) => (ai.enabled() ? storedClarity(session) : clarityFor(session));
+  const view = (session) => ({ ...toView(session), clarity: clarityOf(session) });
 
   // Loads the caller's own session for this ticket. Missing and not-yours look the same.
   const loadOwn = async (who, sessionId) => {
@@ -212,7 +223,7 @@ export function registerSessionResolvers(
       expectedVersion: current.version,
       status: next.status,
       currentQuestionId: next.currentQuestionId,
-      clarity: clarityFor(next),
+      clarity: ai.enabled() ? storedClarity(current) : clarityFor(next),
       questions: next.questions,
     });
 
@@ -227,7 +238,64 @@ export function registerSessionResolvers(
       requestId,
       input: { sessionId },
     });
-  const questionJob = (who, requestId, sessionId) => finishedJob('question', who, requestId, sessionId);
+
+  // #169: real AI jobs, following docs/backend-interfaces.md, Background jobs, rule 6 (#168).
+  // Keys: `turn:{sessionId}:{version}:{attempt}` and `draft:{sessionId}:{attempt}`. The unique key means a
+  // race between two requests saves one job, and both get it. The job holds only the session id and
+  // version: the worker rebuilds the request from the saved session, so no answers are copied into jobs.
+  const attemptOf = (key) => Number(key.split(':').pop());
+  const versionOf = (key) => Number(key.split(':')[2]);
+  const listJobs = (who, prefix) =>
+    jobs.listJobsByKeyPrefix({ siteId: who.siteId, ticketKey: who.ticketKey, ownerAccountId: who.ownerAccountId, prefix });
+  const queueAi = async (who, type, idempotencyKey, session) => {
+    const { jobId } = await ai.startJob({
+      siteId: who.siteId,
+      ticketKey: who.ticketKey,
+      ownerAccountId: who.ownerAccountId,
+      type,
+      idempotencyKey,
+      input: { sessionId: session.id, sessionVersion: session.version },
+    });
+    return jobId;
+  };
+  // A new turn for the session's current version: the next attempt after any that failed.
+  const newTurn = (who, session, turns) => {
+    const sameVersion = turns.filter((t) => versionOf(t.key) === session.version);
+    const attempt = Math.max(0, ...sameVersion.map((t) => attemptOf(t.key))) + 1;
+    if (attempt > MAX_ATTEMPTS_PER_TURN) return sameVersion[0].jobId;
+    return queueAi(who, 'question', `turn:${session.id}:${session.version}:${attempt}`, session);
+  };
+  const aiAsks = (session) => ai.enabled() && session.status === SESSION_STATUS.ACTIVE;
+  // Forge SQL has no transactions, so a save cut off half way could leave currentQuestionId pointing at a
+  // question that was never stored. That counts as no question, so the AI is asked again instead of stalling.
+  const hasOpenQuestion = (session) =>
+    Boolean(session.currentQuestionId) && session.questions.some((q) => q.id === session.currentQuestionId);
+  // A turn or draft that failed this many times is returned as it is instead of trying again.
+  const MAX_ATTEMPTS_PER_TURN = 3;
+
+  // session.start changes nothing the AI needs, so it reuses a turn when it can (rule 6, second point).
+  const startTurn = async (who, requestId, session) => {
+    if (!aiAsks(session)) return finishedJob('question', who, requestId, session.id);
+    const turns = await listJobs(who, `turn:${session.id}:`); // newest first
+    const pending = turns.find((t) => t.state === 'queued' || t.state === 'running');
+    if (pending) return pending.jobId;
+    if (hasOpenQuestion(session)) {
+      const asked = turns.find((t) => t.state === 'succeeded');
+      return asked ? asked.jobId : finishedJob('question', who, requestId, session.id);
+    }
+    // The AI already said enough is known (offer_draft): return that turn, so Start doesn't ask again.
+    if (turns[0]?.state === 'succeeded' && turns[0].result?.offerDraft) return turns[0].jobId;
+    const latest = turns.find((t) => versionOf(t.key) === session.version);
+    if (latest && latest.state !== 'failed') return latest.jobId; // unconfirmed is returned as it is
+    return newTurn(who, session, turns);
+  };
+
+  // session.answer and session.skip change the version, so they start a new turn (rule 6, first point).
+  // If a question is still open (after answering a revisited one), it is shown first and no turn starts.
+  const answerTurn = async (who, requestId, session) => {
+    if (!aiAsks(session) || hasOpenQuestion(session)) return finishedJob('question', who, requestId, session.id);
+    return newTurn(who, session, await listJobs(who, `turn:${session.id}:`));
+  };
 
   const define = (operation, handler) =>
     resolver.define(operation, async ({ context, payload = {} }) => {
@@ -268,7 +336,9 @@ export function registerSessionResolvers(
 
     return changed({
       canEdit: access.canEdit === true,
-      session
+      session,
+      // Tells the screen whether questions come from the AI (on the demo ticket) or are sample data.
+      aiMode: ai.enabled(),
     });
   });
 
@@ -288,7 +358,8 @@ export function registerSessionResolvers(
       session = await save(who, existing, resumeSession(existing));
     }
     // A session saved without its questions (an older failed save) gets them now, so Start can recover.
-    if (session && session.questions.length === 0) {
+    // With AI on, a session starts with no questions: the AI asks the first one.
+    if (session && session.questions.length === 0 && !ai.enabled()) {
       const questions = buildPlaceholderQuestions(newId);
       session = await save(who, session, { ...session, questions, currentQuestionId: questions[0].id });
     }
@@ -300,10 +371,10 @@ export function registerSessionResolvers(
         ownerAccountId: who.ownerAccountId,
         status: SESSION_STATUS.ACTIVE,
         version: 1,
-        questions: buildPlaceholderQuestions(newId),
+        questions: ai.enabled() ? [] : buildPlaceholderQuestions(newId),
       });
     }
-    const jobId = await questionJob(who, payload.requestId, session.id);
+    const jobId = await startTurn(who, payload.requestId, session);
     return changed({ sessionId: session.id, jobId });
   });
 
@@ -317,9 +388,10 @@ export function registerSessionResolvers(
     const { who, session: current } = await loadOwnForAccess(context, payload.sessionId);
     requireVersion(current, payload.version);
     let next = rule(current, payload);
-    if (!next.currentQuestionId) next = finishSession(next);
+    // With AI on, no open question means the next one is on its way, not that the session is over.
+    if (!next.currentQuestionId && !ai.enabled()) next = finishSession(next);
     const saved = await save(who, current, next);
-    const jobId = await questionJob(who, payload.requestId, saved.id);
+    const jobId = await answerTurn(who, payload.requestId, saved);
     return changed({ version: saved.version, jobId });
   };
 
@@ -384,6 +456,20 @@ export function registerSessionResolvers(
   
   define('criteria.draft', async (context, payload) => {
     const { who, session } = await loadOwnForAccess(context, payload.sessionId);
+    if (ai.enabled()) {
+      // v1: results are written only after Finish (rule 6, fourth point). The latest draft job is returned
+      // unless it failed; a failed one is retried as a new job with the next attempt number.
+      if (session.status !== SESSION_STATUS.COMPLETE) throw Object.assign(new Error(), { code: 'INVALID_INPUT' });
+      const draftJobs = await listJobs(who, `draft:${session.id}:`); // newest first
+      if (draftJobs[0] && draftJobs[0].state !== 'failed') return changed({ jobId: draftJobs[0].jobId });
+      // A draft saved before the AI was on is kept as it is.
+      if (await findDraft(who, session.id)) {
+        return changed({ jobId: await finishedJob('criteria_draft', who, payload.requestId, session.id) });
+      }
+      const attempt = Math.max(0, ...draftJobs.map((j) => attemptOf(j.key))) + 1;
+      if (attempt > MAX_ATTEMPTS_PER_TURN) return changed({ jobId: draftJobs[0].jobId });
+      return changed({ jobId: await queueAi(who, 'criteria_draft', `draft:${session.id}:${attempt}`, session) });
+    }
     if (!(await findDraft(who, session.id))) {
       const { criteria, openDecisions } = buildPlaceholderDraft(session);
       await drafts.saveDraft({

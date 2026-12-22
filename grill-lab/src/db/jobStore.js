@@ -76,6 +76,33 @@ export async function createQueuedJob(
   return { jobId: row.job_id, created: row.job_id === jobId, state: row.state };
 }
 
+/**
+ * #169: one owner's jobs on one ticket whose idempotency key starts with `prefix` (for example
+ * `turn:{sessionId}:`), newest first. Used to apply the job rules in docs/backend-interfaces.md
+ * (Background jobs, rule 6). The prefix is built by the backend from a session id, never from a payload.
+ * Like getJob (SEC-04), it is scoped to the site, ticket and owner, and skips deleted and expired jobs.
+ */
+export async function listJobsByKeyPrefix({ siteId, ticketKey, ownerAccountId, prefix }, deps) {
+  await ensureSchemaReady(deps);
+  const res = await sql
+    .prepare(
+      `SELECT job_id, state, idempotency_key, result_ref_json FROM jobs
+       WHERE site_id = ? AND ticket_key = ? AND owner_account_id = ? AND idempotency_key LIKE ?
+         AND deleted_at IS NULL
+         AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP(3))
+       ORDER BY created_at DESC, idempotency_key DESC
+       LIMIT 50`,
+    )
+    .bindParams(siteId, ticketKey, ownerAccountId, `${prefix.replace(/[\\%_]/g, '\\$&')}%`)
+    .execute();
+  return (res?.rows || []).map((row) => ({
+    jobId: row.job_id,
+    state: row.state,
+    key: row.idempotency_key,
+    result: parseJson(row.result_ref_json),
+  }));
+}
+
 /** Moves a queued job to running. Only one caller can win, so a job is worked on at most once. */
 export async function claimJob(jobId) {
   const res = await sql

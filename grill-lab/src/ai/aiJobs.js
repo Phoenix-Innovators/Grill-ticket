@@ -7,6 +7,8 @@ import crypto from 'node:crypto';
 import { Queue } from '@forge/events';
 import * as jobStore from '../db/jobStore.js';
 import { runAiJob } from './jobRunner.js';
+import { aiConfig } from './aiConfig.js';
+import { createAiHandlers } from './aiHandlers.js';
 
 export const AI_JOB_QUEUE = 'ai-job-queue';
 
@@ -54,7 +56,9 @@ export async function startAiJob(
 export const aiJobConsumer = async (event) => {
   const jobId = event?.body?.jobId ?? event?.payload?.jobId;
   if (typeof jobId !== 'string' || !jobId) return { outcome: 'missing' };
-  const result = await runAiJob({ jobId }, { handlers: AI_JOB_HANDLERS });
+  // With AI_ENABLED off, a job that was queued has no handler and fails safely with AI_FAILED.
+  const handlers = aiConfig().enabled ? { ...AI_JOB_HANDLERS, ...createAiHandlers() } : AI_JOB_HANDLERS;
+  const result = await runAiJob({ jobId }, { handlers });
   if (result.retry) throw new Error('AI job could not start; retrying delivery');
   return result;
 };
