@@ -1,4 +1,4 @@
-import { MODEL, BACKUP_MODELS, PROVIDER_URL, TIMEOUT_MS, MAX_ATTEMPTS, MAX_REPLY_TOKENS } from './settings.mjs';
+import { MODEL, BACKUP_MODELS, PROVIDER_URL, TIMEOUT_MS, MAX_ATTEMPTS, MAX_REPLY_TOKENS, CLOUDFLARE_MODEL, CLOUDFLARE_URL } from './settings.mjs';
 import { checkReply } from './checkReply.mjs';
 
 function withTimeout(promise, ms, controller) {
@@ -12,13 +12,13 @@ function withTimeout(promise, ms, controller) {
     return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-export async function callModel({ instructions, request, apiKey, fetchFn, timeoutMs = TIMEOUT_MS }) {
+async function callProvider({ url, apiKey, body, request, fetchFn, timeoutMs }) {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         const deadline = Date.now() + timeoutMs;
         const controller = new AbortController();
         let response;
         try {
-            response = await withTimeout(fetchFn(PROVIDER_URL, {
+            response = await withTimeout(fetchFn(url, {
                 method: 'POST',
                 redirect: 'error',
                 signal: controller.signal,
@@ -26,16 +26,7 @@ export async function callModel({ instructions, request, apiKey, fetchFn, timeou
                     Authorization: `Bearer ${apiKey}`,
                     'Content-Type': 'application/json',
                 },
-                body: JSON.stringify({
-                    models: [MODEL, ...BACKUP_MODELS],
-                    max_tokens: MAX_REPLY_TOKENS,
-                    reasoning: { effort: 'low' },
-                    response_format: { type: 'json_object' },
-                    messages: [
-                        { role: 'system', content: instructions },
-                        { role: 'user', content: JSON.stringify(request) },
-                    ],
-                }),
+                body: JSON.stringify(body),
             }), timeoutMs, controller);
         } catch {
             return { ok: false, code: 'AI_UNCONFIRMED' };
@@ -80,4 +71,45 @@ export async function callModel({ instructions, request, apiKey, fetchFn, timeou
         }
     }
     return { ok: false, code: 'AI_FAILED' };
+}
+
+export async function callModel({ instructions, request, apiKey, cloudflare, fetchFn, timeoutMs = TIMEOUT_MS }) {
+    const messages = [
+        { role: 'system', content: instructions },
+        { role: 'user', content: JSON.stringify(request) },
+    ];
+
+    const result = await callProvider({
+        url: PROVIDER_URL,
+        apiKey,
+        body: {
+            models: [MODEL, ...BACKUP_MODELS],
+            max_tokens: MAX_REPLY_TOKENS,
+            reasoning: { effort: 'low' },
+            response_format: { type: 'json_object' },
+            messages,
+        },
+        request,
+        fetchFn,
+        timeoutMs,
+    });
+
+    if (result.code !== 'AI_LIMIT_REACHED' || !cloudflare || !cloudflare.accountId || !cloudflare.apiToken) {
+        return result;
+    }
+
+    return callProvider({
+        url: CLOUDFLARE_URL.replace('{accountId}', cloudflare.accountId),
+        apiKey: cloudflare.apiToken,
+        body: {
+            model: CLOUDFLARE_MODEL,
+            max_tokens: MAX_REPLY_TOKENS,
+            response_format: { type: 'json_object' },
+            chat_template_kwargs: { enable_thinking: false },
+            messages,
+        },
+        request,
+        fetchFn,
+        timeoutMs,
+    });
 }

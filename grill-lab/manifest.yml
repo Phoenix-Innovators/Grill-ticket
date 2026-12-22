@@ -54,6 +54,7 @@ permissions:
     fetch:
       backend:
         - 'openrouter.ai'
+        - 'api.cloudflare.com'
 environment:
   variables:
     - key: PANEL_TITLE
