@@ -435,3 +435,38 @@ test('the Forge SQL statements are single conditional updates', () => {
   assert.match(manifest, /handler: ai\/aiJobs\.aiJobConsumer\n\s+timeoutSeconds: 180/);
   assert.doesNotMatch(manifest, /webtrigger/);
 });
+
+// CodeRabbit on #178: a call the handler never sent is given back, and is not left "unconfirmed".
+test('a call the handler reports as never sent is given back and can be tried again', async () => {
+  const t = setup();
+  const { jobId } = await t.queue();
+  t.setReply(async () => ({ ok: false, code: 'AI_FAILED', notSent: true }));
+  const out = await t.run(jobId);
+  assert.equal(out.outcome, 'deadline_before_call');
+  const job = t.jobs.jobs.get(jobId);
+  assert.equal(job.state, 'failed');
+  assert.equal(job.errorCode, 'AI_FAILED');
+  assert.equal(jobError(job.errorCode).retryable, true);
+  assert.ok([...t.counterStore.rows.values()].every((row) => row.used === 0), 'the call was given back');
+});
+
+test('work that stopped being wanted just before sending is dropped and its call given back', async () => {
+  const t = setup();
+  const { jobId } = await t.queue();
+  t.setReply(async () => ({ ok: false, notSent: true, dropped: true }));
+  const out = await t.run(jobId);
+  assert.equal(out.outcome, 'dropped');
+  const job = t.jobs.jobs.get(jobId);
+  assert.equal(job.state, 'succeeded');
+  assert.deepEqual(job.result, { type: 'next_question', dropped: true });
+  assert.ok([...t.counterStore.rows.values()].every((row) => row.used === 0), 'the call was given back');
+});
+
+test('a failure after a request was sent stays counted', async () => {
+  const t = setup();
+  const { jobId } = await t.queue();
+  t.setReply(async () => ({ ok: false, code: 'AI_FAILED' }));
+  await t.run(jobId);
+  assert.equal(t.jobs.jobs.get(jobId).state, 'failed');
+  assert.ok([...t.counterStore.rows.values()].every((row) => row.used === 1), 'the call stays counted');
+});

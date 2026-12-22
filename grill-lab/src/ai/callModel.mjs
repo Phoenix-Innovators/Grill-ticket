@@ -15,11 +15,16 @@ function withTimeout(promise, ms, controller) {
 // Time left before the caller's deadline (epoch ms). Infinity when the caller set none.
 const timeLeft = (deadlineAt) => deadlineAt - Date.now();
 
+// The deadline passed before anything was sent. The caller can give the call back and try again.
+const NOT_SENT = { ok: false, code: 'AI_FAILED', notSent: true };
+
 async function callProvider({ url, apiKey, body, request, fetchFn, timeoutMs, deadlineAt }) {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         // No request starts after the deadline, and one that starts is cut off at it.
+        // On the first try nothing has been sent yet. After that, the earlier try reached the
+        // provider and failed (5xx or a bad reply), so the result is a failure that stays counted.
         const left = timeLeft(deadlineAt);
-        if (!(left > 0)) return { ok: false, code: 'AI_UNCONFIRMED' };
+        if (!(left > 0)) return attempt === 1 ? NOT_SENT : { ok: false, code: 'AI_FAILED' };
         const tryMs = Math.min(timeoutMs, left);
         const deadline = Date.now() + tryMs;
         const controller = new AbortController();
@@ -109,7 +114,7 @@ export async function callModel({ instructions, request, apiKey, cloudflare, fet
         return result;
     }
 
-    return callProvider({
+    const fallback = await callProvider({
         url: CLOUDFLARE_URL.replace('{accountId}', cloudflare.accountId),
         apiKey: cloudflare.apiToken,
         body: {
@@ -124,4 +129,6 @@ export async function callModel({ instructions, request, apiKey, cloudflare, fet
         timeoutMs,
         deadlineAt,
     });
+    // No time was left to try Cloudflare: OpenRouter's answer (over its limit) stands.
+    return fallback.notSent ? result : fallback;
 }

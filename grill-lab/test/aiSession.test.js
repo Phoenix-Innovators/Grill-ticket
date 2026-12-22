@@ -522,3 +522,38 @@ test('the job deadline reaches callModel, with time kept back to save', async ()
   assert.ok(Number.isFinite(deadlineAt));
   assert.ok(deadlineAt >= before + JOB_DEADLINE_MS - SAVE_MARGIN_MS && deadlineAt <= after + JOB_DEADLINE_MS - SAVE_MARGIN_MS);
 });
+
+// CodeRabbit on #178: a Pause between the runner's check and the send must stop the send.
+test('a Pause that lands after the runner\'s check stops the send, and the call is given back', async () => {
+  const t = setup();
+  const { sessionId, jobId } = await t.ok('session.start');
+  let released = 0;
+  t.counter.release = async () => { released += 1; };
+  // The runner reserves the call after its own check and before the handler sends: Pause lands there.
+  const reserve = t.counter.reserve;
+  t.counter.reserve = async (...args) => {
+    const s = await t.get(sessionId);
+    await t.ok('session.pause', { sessionId, version: s.version });
+    return reserve(...args);
+  };
+  const outcome = await t.run(jobId);
+  assert.equal(outcome.outcome, 'dropped');
+  assert.equal(t.model.calls.length, 0, 'nothing was sent to the AI');
+  assert.equal(released, 1);
+  assert.equal((await t.get(sessionId)).status, 'paused');
+});
+
+test('a turn whose deadline passed before sending fails, gives its call back, and Start tries again', async () => {
+  const t = setup();
+  const { sessionId, jobId } = await t.ok('session.start');
+  let released = 0;
+  t.counter.release = async () => { released += 1; };
+  t.model.replies.push(() => ({ ok: false, code: 'AI_FAILED', notSent: true }));
+  await t.run(jobId);
+  assert.equal(t.jobs.jobs.get(jobId).state, 'failed');
+  assert.equal(released, 1);
+
+  const again = await t.ok('session.start');
+  assert.notEqual(again.jobId, jobId);
+  assert.equal(t.jobs.jobs.get(again.jobId).idempotencyKey, `turn:${sessionId}:1:2`);
+});

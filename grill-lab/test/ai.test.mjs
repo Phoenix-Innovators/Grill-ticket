@@ -363,32 +363,33 @@ const withClock = async (run) => {
     }
 };
 
-test('callModel: a deadline that has already passed makes no request', async () => {
+test('callModel: a deadline that has already passed makes no request and says nothing was sent', async () => {
     await withClock(async ({ now }) => {
         const fake = fakeFetch([modelAnswer(JSON.stringify(goodReply))]);
         const result = await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', fetchFn: fake.fetchFn, deadlineAt: now() });
-        assert.deepEqual(result, { ok: false, code: 'AI_UNCONFIRMED' });
+        assert.deepEqual(result, { ok: false, code: 'AI_FAILED', notSent: true });
         assert.equal(fake.calls.length, 0);
     });
 });
 
-test('callModel: no second try starts after the deadline', async () => {
+test('callModel: no second try starts after the deadline, and the failed first try stays counted', async () => {
     await withClock(async ({ advance, now }) => {
         const calls = [];
         const fetchFn = async () => { calls.push(1); advance(60_000); return { status: 500, ok: false }; };
         const result = await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', fetchFn, deadlineAt: now() + 50_000 });
-        assert.deepEqual(result, { ok: false, code: 'AI_UNCONFIRMED' });
+        // The first try reached the provider, so this is not "nothing was sent".
+        assert.deepEqual(result, { ok: false, code: 'AI_FAILED' });
         assert.equal(calls.length, 1);
     });
 });
 
-test('callModel: Cloudflare is not tried after the deadline', async () => {
+test('callModel: Cloudflare is not tried after the deadline, and OpenRouter\'s limit answer stands', async () => {
     await withClock(async ({ advance, now }) => {
         const calls = [];
         const fetchFn = async (url) => { calls.push(url); advance(60_000); return { status: 429, ok: false }; };
         const cloudflare = { apiToken: 'cf-test-token', accountId: 'cf-test-account' };
         const result = await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', cloudflare, fetchFn, deadlineAt: now() + 50_000 });
-        assert.deepEqual(result, { ok: false, code: 'AI_UNCONFIRMED' });
+        assert.deepEqual(result, { ok: false, code: 'AI_LIMIT_REACHED' });
         assert.equal(calls.length, 1);
     });
 });

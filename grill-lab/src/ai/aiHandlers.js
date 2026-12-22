@@ -79,8 +79,11 @@ export function createAiHandlers(overrides = {}) {
     return res;
   };
 
-  const ask = async (job, requestedType, instructions, { deadlineAt } = {}) => {
+  // `wanted` is checked again on the session that would be sent: a Pause or Finish after the runner's
+  // check stops the send, and nothing reaches the AI.
+  const ask = async (job, requestedType, instructions, wanted, { deadlineAt } = {}) => {
     const session = await load(job);
+    if (!(await wanted(job, session))) return { ok: false, notSent: true, dropped: true };
     const request = buildRequest({ requestedType, ticket: DEMO_TICKET, session });
     const res = await callModel({
       instructions,
@@ -91,7 +94,8 @@ export function createAiHandlers(overrides = {}) {
       timeoutMs: PER_TRY_MS,
       ...(Number.isFinite(deadlineAt) ? { deadlineAt: deadlineAt - SAVE_MARGIN_MS } : {}),
     });
-    return res.ok ? { ok: true, result: res.reply } : { ok: false, code: res.code };
+    if (res.ok) return { ok: true, result: res.reply };
+    return res.notSent ? { ok: false, code: res.code, notSent: true } : { ok: false, code: res.code };
   };
 
   // A currentQuestionId that points at no stored question (a save cut off half way: Forge SQL has no
@@ -104,7 +108,7 @@ export function createAiHandlers(overrides = {}) {
   const question = {
     isReady,
     isStillWanted: async (job) => turnWanted(job, await load(job)),
-    call: (job, options) => ask(job, 'question', CLARIFICATION_PROMPT, options),
+    call: (job, options) => ask(job, 'question', CLARIFICATION_PROMPT, turnWanted, options),
     async save(job, reply) {
       const session = await load(job);
       if (!(await turnWanted(job, session))) return { dropped: true };
@@ -143,7 +147,7 @@ export function createAiHandlers(overrides = {}) {
   const criteria_draft = {
     isReady,
     isStillWanted: async (job) => draftWanted(job, await load(job)),
-    call: (job, options) => ask(job, 'criteria_draft', CRITERIA_PROMPT, options),
+    call: (job, options) => ask(job, 'criteria_draft', CRITERIA_PROMPT, draftWanted, options),
     async save(job, reply) {
       const session = await load(job);
       if (!(await draftWanted(job, session))) return { dropped: true };

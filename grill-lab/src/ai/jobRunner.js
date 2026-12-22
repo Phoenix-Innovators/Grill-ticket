@@ -7,6 +7,8 @@
 //   Over the limit: AI_LIMIT_REACHED, and the AI is not called.
 // - A timeout or any other unknown outcome is `unconfirmed`. It still counts against the limit
 //   and is never retried automatically.
+// - A call the handler reports as never sent (`notSent`: the deadline passed first, or the work stopped
+//   being wanted just before sending) is given back: `failed` (it can be tried again) or `dropped`.
 // - A failure saves nothing, so the last good result stays.
 // - Work that was deleted, or is no longer wanted (for example, the session finished or a newer
 //   turn started), is dropped: the AI is not called, or its late result is not saved.
@@ -53,7 +55,7 @@ const withDeadline = (operation, ms) => {
 /**
  * @typedef {object} JobHandler
  * @property {(job: object) => Promise<boolean>} isStillWanted False if the work was deleted or replaced
- * @property {(job: object, options: {deadlineAt: number}) => Promise<{ok: boolean, result?: any, code?: string}>} call Calls the AI. `deadlineAt` (epoch ms) is the job's deadline; no request may start after it
+ * @property {(job: object, options: {deadlineAt: number}) => Promise<{ok: boolean, result?: any, code?: string, notSent?: boolean, dropped?: boolean}>} call Calls the AI. `deadlineAt` (epoch ms) is the job's deadline; no request may start after it. `notSent` means nothing reached the AI; with `dropped`, the work was no longer wanted
  * @property {(job: object, result: any) => Promise<object|void>} save Saves the checked result
  * @property {(job: object) => boolean} [isReady] False if the call can't be made (checked before counting)
  */
@@ -127,6 +129,14 @@ export async function runAiJob(
     } catch {
       // A timeout or a thrown error: the call may have reached the AI, so the outcome is unknown.
       reply = { ok: false, code: 'AI_UNCONFIRMED' };
+    }
+
+    if (reply && !reply.ok && reply.notSent) {
+      // Nothing reached the AI, so the call is given back.
+      sent = false;
+      await counter.release(reservation.periods);
+      if (reply.dropped) return await finish('succeeded', 'dropped', { result: { type: job.type, dropped: true } });
+      return await finish('failed', 'deadline_before_call', { errorCode: 'AI_FAILED' });
     }
 
     if (!reply || !reply.ok) {
