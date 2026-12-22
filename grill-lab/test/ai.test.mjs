@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkReply } from '../src/ai/checkReply.mjs';
 import { callModel } from '../src/ai/callModel.mjs';
-import { MAX_TEXT_CHARS, MODEL, BACKUP_MODELS } from '../src/ai/settings.mjs';
+import { MAX_TEXT_CHARS, MODEL, BACKUP_MODELS, CLOUDFLARE_MODEL } from '../src/ai/settings.mjs';
 
 const request = {
     profile: 'clarification',
@@ -269,6 +269,33 @@ test('callModel: a timeout cancels the request', async () => {
     const fake = fakeFetch([new Promise(() => {})]);
     await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', fetchFn: fake.fetchFn, timeoutMs: 5 });
     assert.equal(fake.calls[0].options.signal.aborted, true);
+});
+
+test('callModel: a 429 from OpenRouter falls back to Cloudflare', async () => {
+    const fake = fakeFetch([{ status: 429, ok: false }, modelAnswer(JSON.stringify(goodReply))]);
+    const cloudflare = { apiToken: 'cf-test-token', accountId: 'cf-test-account' };
+    const result = await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', cloudflare, fetchFn: fake.fetchFn });
+    assert.equal(result.ok, true);
+    assert.equal(fake.calls.length, 2);
+    assert.ok(fake.calls[1].url.includes('cf-test-account'));
+    assert.equal(fake.calls[1].options.headers.Authorization, 'Bearer cf-test-token');
+    assert.equal(JSON.parse(fake.calls[1].options.body).model, CLOUDFLARE_MODEL);
+});
+
+test('callModel: a 429 from both providers returns AI_LIMIT_REACHED', async () => {
+    const fake = fakeFetch([{ status: 429, ok: false }, { status: 429, ok: false }]);
+    const cloudflare = { apiToken: 'cf-test-token', accountId: 'cf-test-account' };
+    const result = await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', cloudflare, fetchFn: fake.fetchFn });
+    assert.deepEqual(result, { ok: false, code: 'AI_LIMIT_REACHED' });
+    assert.equal(fake.calls.length, 2);
+});
+
+test('callModel: a timeout does not fall back to Cloudflare', async () => {
+    const fake = fakeFetch([new Promise(() => {})]);
+    const cloudflare = { apiToken: 'cf-test-token', accountId: 'cf-test-account' };
+    const result = await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', cloudflare, fetchFn: fake.fetchFn, timeoutMs: 5 });
+    assert.deepEqual(result, { ok: false, code: 'AI_UNCONFIRMED' });
+    assert.equal(fake.calls.length, 1);
 });
 
 test('callModel: a cut-off reply is retried', async () => {
