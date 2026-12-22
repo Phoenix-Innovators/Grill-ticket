@@ -1,42 +1,42 @@
 # Grill Lab
 
-Grill Lab helps the team turn unclear Jira tickets into clear requirements and useful build guidance.
+Grill Lab is a Jira app that turns an unclear ticket into clear acceptance criteria. It asks the questions a good reviewer would ask, one at a time, and drafts acceptance criteria from the answers, with anything still unsettled listed as open questions.
 
-- **Grill My Ticket:** asks clarifying questions and drafts acceptance criteria. A user with ticket edit access reviews and approves the criteria before they are shared.
-- **Context Lab:** uses those approved criteria, team documents, and code to suggest next steps and ways to check the work.
+**Why it matters:** unclear tickets cause rework. Missing goals, unstated constraints and no definition of done often surface only mid-build, after time is already spent. Grill Lab brings those gaps out in Jira, before work starts.
 
-**Current status:** product docs are in `docs/`. The Forge app in `grill-lab/` is under active development: v1 Grill session UI, Jira read (`asUser()`), Forge SQL migrations, and CI on pull requests. See [grill-lab/README.md](grill-lab/README.md) for setup and the v1 release flow.
+## Codegeist 2026
 
-## How we work
+- **Install link:** <INSTALL_LINK>
+- **Demo video:** <VIDEO_LINK>
+- **Category:** Apps for Software Teams
 
-1. **Find or reuse a GitHub issue.** Check the [PRD](docs/prd.md#requirements) for the required behavior and the [MVP work packages](docs/mvp.md#work-packages) for where it fits. Create an issue if the work is uncovered.
-2. **Confirm the outcome and owner.** Agree on dependencies and two or three observable completion checks. Use the [team roster](docs/team-areas.md) to find the right role.
-3. **Plan and estimate the work.** The owner chooses the approach and writes the tasks. For a sub-issue, link it to its Epic in GitHub and estimate it separately. Use the [ticket standard](docs/mvp.md#owner-responsibilities-and-ticket-standard).
-4. **Run the relevant checks and attach evidence.** Record the app version, observed results, and evidence link in the issue. Keep credentials and private source content out of evidence.
-5. **Close the issue when the checks pass.** Finish any required review or merge, then update the docs if a decision or requirement changed. GitHub is where the team tracks work.
+### What v1 does
+1. Open any Jira work item and find the **Grill Lab** panel.
+2. **Start** a Grill session. The AI asks one clarifying question at a time and explains why it's asking.
+3. **Answer**, **Skip** or **Pause**, and **Revisit** a skipped question later. Progress is saved, so a reload brings you back to the same question.
+4. **Finish** and **View results:** suggested acceptance criteria, plus the skipped and unresolved points as open questions. Then **Start a new session** to go again.
+5. Each area of the ticket (goal, behavior, dependencies, constraints, definition of done) shows as *Clear* or *Needs attention*.
 
-## Reference code legend
+### Try it
+1. You need to be a **Jira site admin** to install. Open the install link above and pick your Jira site.
+2. Open a Jira work item. Grill Lab appears as a panel on the work item (if not, use the work item's **Apps** button).
+3. Click **Start**. The AI asks about this ticket's title and description, so use a ticket that has both.
+4. Each question can take up to a minute. Keep your answers consistent: if two answers disagree, the AI asks you to settle it.
 
-Use these codes to find the requirement, work package, decision, or check referenced in a GitHub issue.
+If no question arrives after a minute, select **Finish**, then **Start a new session**.
 
-| Code | Meaning | Where to look |
-| --- | --- | --- |
-| `FR01–FR10` | Functional requirements | [PRD requirements](docs/prd.md#requirements) |
-| `B01–B10` | MVP work packages | [MVP work packages](docs/mvp.md#work-packages) |
-| `D01–D07` | Implementation recommendations | [Build recommendations](docs/implementation-decisions.md) |
-| `G01–G20` | Gaps and open decisions | [Gap review](docs/gap-review.md#what-is-covered-and-what-remains) |
-| `J01–J10` | User journey checks | [Workflow checks](docs/acceptance-and-evidence.md#ten-workflow-checks) |
-| `C01–C07` | Additional release checks | [Extra checks](docs/acceptance-and-evidence.md#seven-extra-checks) |
+### How it's built
+- **Forge app on Jira:** a UI Kit issue panel, Forge resolvers, Forge SQL for sessions, jobs and drafts, and a Forge queue for AI work.
+- **Access:** every call checks the user's own Jira permissions (`asUser()`), and sessions and results are private to the person who ran them.
+- **AI:** runs as a background job outside the resolver time limit. Each job runs once, a shared call limit (20 a minute, 50 a day) is checked first, timeouts are never retried blindly, and every reply is checked against a schema before it is saved. OpenRouter is the main provider, with Cloudflare Workers AI as a fallback.
+- **Data safety:** the AI receives only the open ticket's title and description (up to 12,000 characters), read with your own Jira permissions, plus your answers and skips. It never gets the ticket key, comments, attachments or other tickets. OpenRouter requests go only to providers that don't keep data, and Cloudflare Workers AI doesn't train on inputs.
 
-## Which doc should I use?
+### Not in v1
+- Editing and approving the criteria, and saving them to Jira.
+- **Context Lab** (build guidance from approved criteria, team docs and code).
 
-- **Product scope and priorities.** Start with the [PRD](docs/prd.md) for required behavior and the [MVP plan](docs/mvp.md) for build order. The Product Lead owns scope and acceptance. The Scrum Master coordinates dependencies and blockers.
-- **Implementation and open decisions.** Check the relevant [build recommendation](docs/implementation-decisions.md) and [gap](docs/gap-review.md). Record the chosen approach and trade-offs in the GitHub issue.
-- **Testing and release.** Use the [release checks](docs/acceptance-and-evidence.md) to plan evidence. The workflow checks, ten-ticket pilot, and model comparison are separate activities.
+## For contributors
 
-## First milestone
-
-Start with **B01**. Prove the app can read a real ticket, Confluence page, and repository file, call AI, save and reload a result, and deny access to an unauthorized user. Backend leads the connection checks, the AI Lead checks AI behavior, and the storage assignee researches persistence. Use the results to agree on the shared interfaces in **B02**.
-
-## Forge app
-Setup, deploy and testing steps for the Grill Lab Forge app: see [grill-lab/README.md](grill-lab/README.md).
+- **Team workflow, reference codes and which doc to use:** [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Set up, test and deploy the Forge app:** [grill-lab/README.md](grill-lab/README.md)
+- **Product and design docs:** [`docs/`](docs/) (start with the [PRD](docs/prd.md) and [MVP plan](docs/mvp.md))
