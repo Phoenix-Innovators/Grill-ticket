@@ -280,6 +280,7 @@ test('callModel: a 429 from OpenRouter falls back to Cloudflare', async () => {
     assert.ok(fake.calls[1].url.includes('cf-test-account'));
     assert.equal(fake.calls[1].options.headers.Authorization, 'Bearer cf-test-token');
     assert.equal(JSON.parse(fake.calls[1].options.body).model, CLOUDFLARE_MODEL);
+    assert.deepEqual(JSON.parse(fake.calls[1].options.body).chat_template_kwargs, { enable_thinking: false });
 });
 
 test('callModel: a 429 from both providers returns AI_LIMIT_REACHED', async () => {

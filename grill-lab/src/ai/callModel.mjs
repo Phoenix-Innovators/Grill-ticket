@@ -105,6 +105,7 @@ export async function callModel({ instructions, request, apiKey, cloudflare, fet
             model: CLOUDFLARE_MODEL,
             max_tokens: MAX_REPLY_TOKENS,
             response_format: { type: 'json_object' },
+            chat_template_kwargs: { enable_thinking: false },
             messages,
         },
         request,
