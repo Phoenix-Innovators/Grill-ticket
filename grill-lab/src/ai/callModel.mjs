@@ -1,4 +1,4 @@
-import { MODEL, BACKUP_MODELS, PROVIDER_URL, TIMEOUT_MS, MAX_ATTEMPTS, MAX_REPLY_TOKENS, CLOUDFLARE_MODEL, CLOUDFLARE_URL } from './settings.mjs';
+import { MODEL, BACKUP_MODELS, PROVIDER_URL, TIMEOUT_MS, MAX_ATTEMPTS, MAX_REPLY_TOKENS, CLOUDFLARE_MODEL, CLOUDFLARE_URL, OPENROUTER_PROVIDER } from './settings.mjs';
 import { checkReply } from './checkReply.mjs';
 
 function withTimeout(promise, ms, controller) {
@@ -12,9 +12,21 @@ function withTimeout(promise, ms, controller) {
     return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-async function callProvider({ url, apiKey, body, request, fetchFn, timeoutMs }) {
+// Time left before the caller's deadline (epoch ms). Infinity when the caller set none.
+const timeLeft = (deadlineAt) => deadlineAt - Date.now();
+
+// The deadline passed before anything was sent. The caller can give the call back and try again.
+const NOT_SENT = { ok: false, code: 'AI_FAILED', notSent: true };
+
+async function callProvider({ url, apiKey, body, request, fetchFn, timeoutMs, deadlineAt }) {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-        const deadline = Date.now() + timeoutMs;
+        // No request starts after the deadline, and one that starts is cut off at it.
+        // On the first try nothing has been sent yet. After that, the earlier try reached the
+        // provider and failed (5xx or a bad reply), so the result is a failure that stays counted.
+        const left = timeLeft(deadlineAt);
+        if (!(left > 0)) return attempt === 1 ? NOT_SENT : { ok: false, code: 'AI_FAILED' };
+        const tryMs = Math.min(timeoutMs, left);
+        const deadline = Date.now() + tryMs;
         const controller = new AbortController();
         let response;
         try {
@@ -27,7 +39,7 @@ async function callProvider({ url, apiKey, body, request, fetchFn, timeoutMs }) 
                     'Content-Type': 'application/json',
                 },
                 body: JSON.stringify(body),
-            }), timeoutMs, controller);
+            }), tryMs, controller);
         } catch {
             return { ok: false, code: 'AI_UNCONFIRMED' };
         }
@@ -73,7 +85,8 @@ async function callProvider({ url, apiKey, body, request, fetchFn, timeoutMs }) 
     return { ok: false, code: 'AI_FAILED' };
 }
 
-export async function callModel({ instructions, request, apiKey, cloudflare, fetchFn, timeoutMs = TIMEOUT_MS }) {
+// `deadlineAt` (epoch ms, optional) is the caller's total deadline across every try and the fallback.
+export async function callModel({ instructions, request, apiKey, cloudflare, fetchFn, timeoutMs = TIMEOUT_MS, deadlineAt = Infinity }) {
     const messages = [
         { role: 'system', content: instructions },
         { role: 'user', content: JSON.stringify(request) },
@@ -84,6 +97,8 @@ export async function callModel({ instructions, request, apiKey, cloudflare, fet
         apiKey,
         body: {
             models: [MODEL, ...BACKUP_MODELS],
+            // Only hosts that keep no data (settings.mjs).
+            provider: OPENROUTER_PROVIDER,
             max_tokens: MAX_REPLY_TOKENS,
             reasoning: { effort: 'low' },
             response_format: { type: 'json_object' },
@@ -92,13 +107,14 @@ export async function callModel({ instructions, request, apiKey, cloudflare, fet
         request,
         fetchFn,
         timeoutMs,
+        deadlineAt,
     });
 
     if (result.code !== 'AI_LIMIT_REACHED' || !cloudflare || !cloudflare.accountId || !cloudflare.apiToken) {
         return result;
     }
 
-    return callProvider({
+    const fallback = await callProvider({
         url: CLOUDFLARE_URL.replace('{accountId}', cloudflare.accountId),
         apiKey: cloudflare.apiToken,
         body: {
@@ -111,5 +127,8 @@ export async function callModel({ instructions, request, apiKey, cloudflare, fet
         request,
         fetchFn,
         timeoutMs,
+        deadlineAt,
     });
+    // No time was left to try Cloudflare: OpenRouter's answer (over its limit) stands.
+    return fallback.notSent ? result : fallback;
 }

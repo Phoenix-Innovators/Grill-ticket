@@ -133,7 +133,8 @@ export const createMockGrillBackend = ({ storage, delayMs = 400, jobMs = 1500, n
     }),
 
     'session.start': () => {
-      if (!state.session) {
+      // Like the real backend: a finished session is kept, and Start begins a new one.
+      if (!state.session || state.session.status === 'complete') {
         state.session = { id: nextId('gs'), status: 'active', version: 1, questions: [] };
       } else {
         if (state.session.status === 'paused') state.session.status = 'active';

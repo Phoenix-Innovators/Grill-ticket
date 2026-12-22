@@ -3,14 +3,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// How long the screen waits for an AI job: the job's 2-minute limit (src/ai/limits.js), plus time
+// waiting in the queue, plus a margin. Measured by the clock, because each check also takes time.
+const AI_WAIT_MS = 210 * 1000;
+
 /**
  * All the behavior of a Grill session, with no visuals.
  *
  * @param {(operation: string, payload?: object) => Promise<object>} call
  *   Sends one operation from docs/backend-interfaces.md. Pass the mock or the real backend.
- * @param {{pollMs?: number, maxPolls?: number}} options How often and how long to check on AI work
+ * @param {{pollMs?: number, maxPolls?: number, maxWaitMs?: number}} options How often and how long to check on AI work
  */
-export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => {
+export const useGrillSession = (call, { pollMs = 1000, maxPolls = 400, maxWaitMs = AI_WAIT_MS } = {}) => {
   // 'loading' until access and saved work are checked, then 'ready' or 'blocked'.
   const [phase, setPhase] = useState('loading');
   const [canEdit, setCanEdit] = useState(false);
@@ -29,11 +33,17 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
   // True after a change is saved until the session is loaded again. Until then the question
   // on screen may be out of date, so it can't be answered, skipped or asked about.
   const [needsReload, setNeedsReload] = useState(false);
+  // True when questions come from the AI (panel.open says so), false for the sample questions.
+  const [aiMode, setAiMode] = useState(false);
+  // True when the AI's last turn said it knows enough to draft criteria, so it asked no new question.
+  const [readyToDraft, setReadyToDraft] = useState(false);
 
   // A ref changes immediately, unlike state, so a fast double click is caught.
   const locked = useRef(false);
   // The server issues this. Sending the same one again can't save twice.
   const requestId = useRef(null);
+  // The AI job the screen last waited for. If the wait timed out, "Check again" looks at it once more.
+  const lastJobId = useRef(null);
 
   const send = useCallback(
     async (operation, payload) => {
@@ -54,7 +64,8 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
   );
 
   const waitForJob = async (jobId) => {
-    for (let i = 0; i < maxPolls; i += 1) {
+    const startedAt = Date.now();
+    for (let i = 0; i < maxPolls && Date.now() - startedAt < maxWaitMs; i += 1) {
       const job = await send('job.status', { jobId });
       if (job.state === 'succeeded') return job.result;
       if (job.state === 'failed' || job.state === 'unconfirmed') throw toScreenError(job.error);
@@ -95,13 +106,17 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
     setEntered(false);
     setCanEdit(false);
     setPhase('blocked');
+    lastJobId.current = null;
   };
 
   // Waits for the AI, then shows the saved session even if the AI failed,
   // because the user's answer or skip was saved before the AI started.
   const finishWithJob = async (jobId, sessionId) => {
+    lastJobId.current = jobId;
+    setReadyToDraft(false);
     try {
-      await waitForJob(jobId);
+      const result = await waitForJob(jobId);
+      setReadyToDraft(Boolean(result && result.offerDraft));
     } finally {
       await load(sessionId);
     }
@@ -113,6 +128,7 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
       try {
         const panel = await send('panel.open');
         setCanEdit(panel.canEdit);
+        setAiMode(Boolean(panel.aiMode));
         if (panel.session && panel.canEdit) {
           await load(panel.session.id);
         } else {
@@ -137,7 +153,7 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
   }, [call]);
 
   const start = () =>
-    run('start', 'Preparing your question', async () => {
+    run('start', aiMode ? 'The AI is preparing your question. This can take up to a minute.' : 'Preparing your question', async () => {
       const { sessionId, jobId } = await send('session.start', { requestId: requestId.current });
       setEntered(true);
       await finishWithJob(jobId, sessionId);
@@ -146,8 +162,16 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
   // Also closes a revisited question, whose wording may be out of date. It can be opened again.
   const refresh = () =>
     run('refresh', 'Loading the latest', async () => {
-      await load(session.id);
+      const loaded = await send('session.get', { sessionId: session.id });
+      setSession(loaded);
+      setNeedsReload(false);
       setRevisiting(null);
+      // The wait for the AI may have timed out while the AI was saying "ready to draft". That has no
+      // question to show, so ask the job once more.
+      if (aiMode && !loaded.question && !readyToDraft && lastJobId.current) {
+        const job = await send('job.status', { jobId: lastJobId.current });
+        if (job.state === 'succeeded') setReadyToDraft(Boolean(job.result && job.result.offerDraft));
+      }
     });
 
   // Why the question is blocked after a save: null (it isn't), 'waiting' (the answer or skip
@@ -176,7 +200,9 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
       setSession((previous) => ({ ...previous, version }));
       setNeedsReload(true);
       setDraft(questionId, undefined);
-      update(`${savedMessage} Looking for the next question`);
+      update(aiMode
+        ? `${savedMessage} The AI is preparing the next question. This can take up to a minute.`
+        : `${savedMessage} Looking for the next question`);
       try {
         await finishWithJob(jobId, session.id);
       } finally {
@@ -280,7 +306,7 @@ export const useGrillSession = (call, { pollMs = 1000, maxPolls = 90 } = {}) => 
 
   return {
     phase, canEdit, session, entered, busy, error, notice, revisiting, activeQuestion, drafts, replies,
-    needsReload, reloadState,
+    needsReload, reloadState, aiMode, readyToDraft,
     open, start, refresh, answer, skip, revisit, cancelRevisit, askFollowUp, pause, end, finish, setDraft,
   };
 };

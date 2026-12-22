@@ -7,6 +7,8 @@ import crypto from 'node:crypto';
 import { Queue } from '@forge/events';
 import * as jobStore from '../db/jobStore.js';
 import { runAiJob } from './jobRunner.js';
+import { aiConfig } from './aiConfig.js';
+import { createAiHandlers } from './aiHandlers.js';
 
 export const AI_JOB_QUEUE = 'ai-job-queue';
 
@@ -24,9 +26,10 @@ export async function enqueueAiJob(jobId, { queue = new Queue({ key: AI_JOB_QUEU
 /**
  * Saves the job (once per idempotency key) and queues it.
  * Repeating the same work returns the existing job. If that job is still queued, it is queued
- * again, so a job whose first queueing was lost can always be recovered. Returns { jobId, created }.
- * If queueing fails, the job stays queued (it may or may not have reached the queue) and the
- * error is passed on: repeating the start, or `job.status`, queues it again.
+ * again, so a job whose first queueing was lost can always be recovered.
+ * Returns { jobId, created, queued }. If the job could not be saved, the error is thrown. If it was saved
+ * but queueing failed, `queued` is false and the job stays queued (it may or may not have reached the queue):
+ * the caller still has the job id, and `job.status` (or repeating the start) queues it again.
  */
 export async function startAiJob(
   { siteId, ticketKey, ownerAccountId, type, idempotencyKey, input },
@@ -41,10 +44,17 @@ export async function startAiJob(
     idempotencyKey,
     input,
   });
+  let queued = true;
   if (saved.created || saved.state === 'queued') {
-    await enqueueAiJob(saved.jobId, { queue });
+    try {
+      await enqueueAiJob(saved.jobId, { queue });
+    } catch (err) {
+      // The work is saved, so this is not a failed save. Only the error's name is logged.
+      queued = false;
+      console.warn('[ai job] queueing failed; job.status will queue it again', err?.name);
+    }
   }
-  return { jobId: saved.jobId, created: saved.created };
+  return { jobId: saved.jobId, created: saved.created, queued };
 }
 
 /**
@@ -54,7 +64,9 @@ export async function startAiJob(
 export const aiJobConsumer = async (event) => {
   const jobId = event?.body?.jobId ?? event?.payload?.jobId;
   if (typeof jobId !== 'string' || !jobId) return { outcome: 'missing' };
-  const result = await runAiJob({ jobId }, { handlers: AI_JOB_HANDLERS });
+  // With AI_ENABLED off, a job that was queued has no handler and fails safely with AI_FAILED.
+  const handlers = aiConfig().enabled ? { ...AI_JOB_HANDLERS, ...createAiHandlers() } : AI_JOB_HANDLERS;
+  const result = await runAiJob({ jobId }, { handlers });
   if (result.retry) throw new Error('AI job could not start; retrying delivery');
   return result;
 };

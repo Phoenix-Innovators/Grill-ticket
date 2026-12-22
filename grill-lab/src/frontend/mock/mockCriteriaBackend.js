@@ -91,7 +91,13 @@ export const createMockCriteriaBackend = ({ base, storage, delayMs = 400, jobMs 
         },
 
         // Saved results are returned as they are; they are never regenerated on reload.
-        'criteria.getDraft': () => (state.draft ? copy(state.draft) : 'NOT_FOUND'),
+        // Like the real backend, a draft belongs to one session (the latest one when no id is sent),
+        // so a new session has none yet.
+        'criteria.getDraft': async ({ sessionId } = {}) => {
+            const panel = sessionId ? null : await base('panel.open');
+            const forSession = sessionId || (panel && panel.ok && panel.data.session ? panel.data.session.id : null);
+            return state.draft && state.draft.sessionId === forSession ? copy(state.draft) : 'NOT_FOUND';
+        },
 
         'job.status': async ({ jobId }) => {
             const job = state.jobs[jobId];

@@ -109,7 +109,7 @@ Every operation uses the ticket and user from `context`. All can return `ACCESS_
 
 | Operation | Who | Input | Checks | Returns | Main errors |
 | --- | --- | --- | --- | --- | --- |
-| `criteria.draft` | edit, own session | sessionId, requestId | Allowed at any point. Private sources and restricted comments are kept out of shared draft text | jobId | AI_LIMIT_REACHED |
+| `criteria.draft` | edit, own session | sessionId, requestId | With AI on, only after Finish (v1); with AI off, at any point. Private sources and restricted comments are kept out of shared draft text | jobId | AI_LIMIT_REACHED |
 | `criteria.getDraft` | owner of the work | sessionId (optional; else the latest session) | Access rechecked | private draft | NOT_FOUND |
 | `criteria.saveDraft` | owner of the work | criteria, openDecisions, version | Text not empty, version current | new draft version | CONFLICT, INVALID_INPUT |
 | `criteria.approve` | edit | draftVersion, baseApprovedVersion, requestId | Edit access rechecked on the server, no newer approval, exact text and open decisions stored, guidance marked outdated | approved version | NOT_ALLOWED, CONFLICT, SAVE_FAILED |

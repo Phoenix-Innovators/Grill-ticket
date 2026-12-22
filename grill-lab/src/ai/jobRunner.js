@@ -7,6 +7,8 @@
 //   Over the limit: AI_LIMIT_REACHED, and the AI is not called.
 // - A timeout or any other unknown outcome is `unconfirmed`. It still counts against the limit
 //   and is never retried automatically.
+// - A call the handler reports as never sent (`notSent`: the deadline passed first, or the work stopped
+//   being wanted just before sending) is given back: `failed` (it can be tried again) or `dropped`.
 // - A failure saves nothing, so the last good result stays.
 // - Work that was deleted, or is no longer wanted (for example, the session finished or a newer
 //   turn started), is dropped: the AI is not called, or its late result is not saved.
@@ -53,8 +55,9 @@ const withDeadline = (operation, ms) => {
 /**
  * @typedef {object} JobHandler
  * @property {(job: object) => Promise<boolean>} isStillWanted False if the work was deleted or replaced
- * @property {(job: object) => Promise<{ok: boolean, result?: any, code?: string}>} call Calls the AI once
- * @property {(job: object, result: any) => Promise<void>} save Saves the checked result
+ * @property {(job: object, options: {deadlineAt: number}) => Promise<{ok: boolean, result?: any, code?: string, notSent?: boolean, dropped?: boolean}>} call Calls the AI. `deadlineAt` (epoch ms) is the job's deadline; no request may start after it. `notSent` means nothing reached the AI; with `dropped`, the work was no longer wanted
+ * @property {(job: object, result: any) => Promise<object|void>} save Saves the checked result
+ * @property {(job: object) => boolean} [isReady] False if the call can't be made (checked before counting)
  */
 
 /**
@@ -108,6 +111,9 @@ export async function runAiJob(
       return await finish('succeeded', 'dropped', { result: { type: job.type, dropped: true } });
     }
 
+    // #169: a handler that can't call (for example, no API key) fails before a call is counted.
+    if (handler.isReady && !handler.isReady(job)) return await finish('failed', 'not_ready', { errorCode: 'AI_FAILED' });
+
     const reservation = await counter.reserve(now());
     if (!reservation.ok) return await finish('failed', 'limit_reached', { errorCode: 'AI_LIMIT_REACHED' });
 
@@ -119,10 +125,18 @@ export async function runAiJob(
     sent = true;
     let reply;
     try {
-      reply = await withDeadline(() => handler.call(job), left());
+      reply = await withDeadline(() => handler.call(job, { deadlineAt: startedAt + deadlineMs }), left());
     } catch {
       // A timeout or a thrown error: the call may have reached the AI, so the outcome is unknown.
       reply = { ok: false, code: 'AI_UNCONFIRMED' };
+    }
+
+    if (reply && !reply.ok && reply.notSent) {
+      // Nothing reached the AI, so the call is given back.
+      sent = false;
+      await counter.release(reservation.periods);
+      if (reply.dropped) return await finish('succeeded', 'dropped', { result: { type: job.type, dropped: true } });
+      return await finish('failed', 'deadline_before_call', { errorCode: 'AI_FAILED' });
     }
 
     if (!reply || !reply.ok) {
@@ -139,8 +153,10 @@ export async function runAiJob(
       return await finish('succeeded', 'dropped_late', { result: { type: job.type, dropped: true } });
     }
 
-    await withDeadline(() => handler.save(job, reply.result), left());
-    return await finish('succeeded', 'succeeded', { result: { type: job.type } });
+    // #169: save may return a small, safe marker (for example { offerDraft: true } or { dropped: true }).
+    const saved = await withDeadline(() => handler.save(job, reply.result), left());
+    const marker = saved && typeof saved === 'object' ? saved : {};
+    return await finish('succeeded', 'succeeded', { result: { ...marker, type: job.type } });
   } catch (err) {
     if (!claimed) {
       // Nothing was claimed and the AI was not called, so the queue can safely deliver it again.

@@ -342,3 +342,74 @@ test('callModel: a failure holds no key, ticket text or reply', async () => {
     assert.equal(resultText.includes('login page'), false);
     assert.equal(resultText.includes('secret reply text'), false);
 });
+
+test('callModel: always asks OpenRouter only for hosts that keep no data', async () => {
+    const fake = fakeFetch([modelAnswer(JSON.stringify(goodReply))]);
+    await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', fetchFn: fake.fetchFn });
+    const body = JSON.parse(fake.calls[0].options.body);
+    assert.deepEqual(body.provider, { data_collection: 'deny' });
+});
+
+// CodeRabbit on #178: the caller's deadline covers every try and the Cloudflare fallback.
+// These tests move Date.now by hand, so no real waiting is needed.
+const withClock = async (run) => {
+    const realNow = Date.now;
+    let clock = 1_000_000;
+    Date.now = () => clock;
+    try {
+        return await run({ advance: (ms) => { clock += ms; }, now: () => clock });
+    } finally {
+        Date.now = realNow;
+    }
+};
+
+test('callModel: a deadline that has already passed makes no request and says nothing was sent', async () => {
+    await withClock(async ({ now }) => {
+        const fake = fakeFetch([modelAnswer(JSON.stringify(goodReply))]);
+        const result = await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', fetchFn: fake.fetchFn, deadlineAt: now() });
+        assert.deepEqual(result, { ok: false, code: 'AI_FAILED', notSent: true });
+        assert.equal(fake.calls.length, 0);
+    });
+});
+
+test('callModel: no second try starts after the deadline, and the failed first try stays counted', async () => {
+    await withClock(async ({ advance, now }) => {
+        const calls = [];
+        const fetchFn = async () => { calls.push(1); advance(60_000); return { status: 500, ok: false }; };
+        const result = await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', fetchFn, deadlineAt: now() + 50_000 });
+        // The first try reached the provider, so this is not "nothing was sent".
+        assert.deepEqual(result, { ok: false, code: 'AI_FAILED' });
+        assert.equal(calls.length, 1);
+    });
+});
+
+test('callModel: Cloudflare is not tried after the deadline, and OpenRouter\'s limit answer stands', async () => {
+    await withClock(async ({ advance, now }) => {
+        const calls = [];
+        const fetchFn = async (url) => { calls.push(url); advance(60_000); return { status: 429, ok: false }; };
+        const cloudflare = { apiToken: 'cf-test-token', accountId: 'cf-test-account' };
+        const result = await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', cloudflare, fetchFn, deadlineAt: now() + 50_000 });
+        assert.deepEqual(result, { ok: false, code: 'AI_LIMIT_REACHED' });
+        assert.equal(calls.length, 1);
+    });
+});
+
+test('callModel: Cloudflare is still tried while time is left', async () => {
+    await withClock(async ({ advance, now }) => {
+        const fake = fakeFetch([{ status: 429, ok: false }, modelAnswer(JSON.stringify(goodReply))]);
+        const fetchFn = async (url, options) => { advance(1_000); return fake.fetchFn(url, options); };
+        const cloudflare = { apiToken: 'cf-test-token', accountId: 'cf-test-account' };
+        const result = await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', cloudflare, fetchFn, deadlineAt: now() + 50_000 });
+        assert.equal(result.ok, true);
+        assert.equal(fake.calls.length, 2);
+    });
+});
+
+test('callModel: a request is cut off at the deadline, even if the per-try time is longer', async () => {
+    const fake = fakeFetch([new Promise(() => {})]);
+    const startedAt = Date.now();
+    const result = await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', fetchFn: fake.fetchFn, timeoutMs: 5_000, deadlineAt: startedAt + 20 });
+    assert.deepEqual(result, { ok: false, code: 'AI_UNCONFIRMED' });
+    assert.equal(fake.calls[0].options.signal.aborted, true);
+    assert.ok(Date.now() - startedAt < 2_000, 'it stopped at the deadline, not at the per-try time');
+});

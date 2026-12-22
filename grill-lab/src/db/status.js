@@ -32,12 +32,29 @@ export async function getSchemaStatus({
   return { ready: pending.length === 0, pending, lastRun };
 }
 
+// How long a "ready" result is reused inside one running function (a warm Forge container).
+// migrationRunner.list() goes through Forge SQL's DDL endpoint, which allows only 25 requests per
+// minute per install, and every store call checks the schema first. Without reuse, the screen's
+// once-a-second job.status checks used that up in seconds (ForgeSQLError RATE_LIMIT_EXCEEDED).
+// Migrations only ever add tables, so a schema that was ready stays ready. "Not ready" is never reused,
+// so a pending or failed migration is still caught on the very next call.
+export const READY_REUSE_MS = 5 * 60 * 1000;
+const readyUntil = new WeakMap(); // migration runner -> { status, until }
+
 /**
  * Call before any save. Throws instead of letting a save report success
  * against a missing or incompatible schema. Previously saved data is untouched.
  */
-export async function ensureSchemaReady(deps) {
+export async function ensureSchemaReady(deps = {}) {
+  const runner = deps.migrationRunner ?? defaultMigrationRunner;
+  const now = (deps.now ?? Date.now)();
+  const reused = readyUntil.get(runner);
+  if (reused && now < reused.until) return reused.status;
   const status = await getSchemaStatus(deps);
-  if (!status.ready) throw new SchemaNotReadyError(status);
+  if (!status.ready) {
+    readyUntil.delete(runner);
+    throw new SchemaNotReadyError(status);
+  }
+  readyUntil.set(runner, { status, until: now + READY_REUSE_MS });
   return status;
 }

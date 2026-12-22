@@ -105,3 +105,23 @@ test('drafting needs a real Grill session', async () => {
     assert.equal((await call('criteria.draft', { sessionId: 'nope', requestId: 'r1' })).error.code, 'NOT_FOUND');
     assert.equal((await call('criteria.draft', {})).error.code, 'NOT_FOUND');
 });
+// "Start a new session" on a finished session: the mocks behave like the real backend.
+test('after Finish, Start begins a new session, and the old results stay with the old session', async () => {
+    const { call } = createBackends();
+    const { sessionId, requestId } = await startSession(call);
+    const before = (await call('session.get', { sessionId })).data;
+    const finished = await call('session.finish', { sessionId, version: before.version, requestId });
+    assert.equal(finished.ok, true);
+    const { results: oldResults, nextRequestId } = await writeResults(call, sessionId, finished.nextRequestId);
+    assert.equal(oldResults.sessionId, sessionId);
+
+    const started = await call('session.start', { requestId: nextRequestId });
+    assert.equal(started.ok, true);
+    assert.notEqual(started.data.sessionId, sessionId, 'a new session, not the finished one');
+    const fresh = (await call('session.get', { sessionId: started.data.sessionId })).data;
+    assert.equal(fresh.status, 'active');
+    assert.equal(fresh.answered.length + fresh.skipped.length, 0);
+
+    assert.equal((await call('criteria.getDraft')).error.code, 'NOT_FOUND', 'the new session has no results yet');
+    assert.equal((await call('criteria.getDraft', { sessionId })).data.sessionId, sessionId, 'the old results are kept');
+});
