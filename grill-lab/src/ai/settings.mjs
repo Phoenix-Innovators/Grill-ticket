@@ -5,3 +5,5 @@ export const TIMEOUT_MS = 170000;
 export const MAX_ATTEMPTS = 2;
 export const MAX_REPLY_TOKENS = 4000;
 export const MAX_TEXT_CHARS = 1000;
+export const CLOUDFLARE_MODEL = '@cf/google/gemma-4-26b-a4b-it';
+export const CLOUDFLARE_URL = 'https://api.cloudflare.com/client/v4/accounts/{accountId}/ai/v1/chat/completions';
