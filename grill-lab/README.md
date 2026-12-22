@@ -1,6 +1,6 @@
 # Grill Lab (Forge app)
 
-A Forge app written in JavaScript that adds a **Grill Lab** panel to Jira issues. v1 shows the **Grill session** screen. Sessions, results and their jobs are saved in Forge SQL through the resolvers ([#165](https://github.com/Phoenix-Innovators/Grill-ticket/issues/165), [#118](https://github.com/Phoenix-Innovators/Grill-ticket/issues/118)). The AI isn't connected yet, so the questions and results are fixed sample text.
+A Forge app written in JavaScript that adds a **Grill Lab** panel to Jira issues. v1 shows the **Grill session** screen. Sessions, results and their jobs are saved in Forge SQL through the resolvers ([#165](https://github.com/Phoenix-Innovators/Grill-ticket/issues/165), [#118](https://github.com/Phoenix-Innovators/Grill-ticket/issues/118)). With `AI_ENABLED` on, the AI asks the questions and drafts the results. With `AI_REAL_TICKETS` also on, it uses the open ticket instead of the built-in sample ticket. With AI off, the questions and results are fixed sample text.
 
 See [developer.atlassian.com/platform/forge](https://developer.atlassian.com/platform/forge/) for Forge documentation and tutorials.
 
@@ -189,6 +189,7 @@ All environments installed on the site read the same real Jira data, so take car
 ## Environment settings
 - **`PANEL_TITLE`** (optional): set in the shell before deploy/tunnel to label a personal environment (see above). Declared in `manifest.yml` with default `Grill Lab`.
 - **`AI_ENABLED`** (optional): `true` turns on the real AI for the Grill session. Anything else, or unset, keeps the fixed placeholder questions and criteria. `forge variables set -e yourname AI_ENABLED true`
+- **`AI_REAL_TICKETS`** (optional): `true` sends the open ticket's title and description to the AI instead of the built-in sample ticket. Only works when `AI_ENABLED` is `true`.
 - **AI provider keys** (needed when `AI_ENABLED` is `true`; always set with `--encrypt`):
   - `OPENROUTER_API_KEY`: main provider.
   - `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`: fallback when OpenRouter is busy. Without them, the fallback is skipped.
