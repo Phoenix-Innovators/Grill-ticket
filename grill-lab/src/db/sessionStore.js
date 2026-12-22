@@ -25,7 +25,7 @@ function toDomainSession(row, questionRows) {
     status: row.status,
     currentQuestionId: row.current_question_id,
     deletedAt: row.deleted_at ?? null,
-    expiresAt: row.expires_at ?? null,
+    expiresAt: row.expires_at,
     clarity,
     // Forge SQL can return numbers as strings, so convert them before comparing versions.
     version: Number(row.version),

@@ -6,6 +6,7 @@ import * as sessionStore from '../src/db/sessionStore.js';
 import * as draftStore from '../src/db/draftStore.js';
 import * as jobStore from '../src/db/jobStore.js';
 import * as sourceStore from '../src/db/sourceStore.js';
+import { checkSessionOwnership } from '../src/permissions/sessionOwnership.mjs';
 
 const originalPrepare = sql.prepare;
 
@@ -89,14 +90,64 @@ test('session reads are scoped by site, ticket and owner and exclude expired or 
   assert.equal(saved.deletedAt, null);
   assert.equal(saved.expiresAt, null);
 
-  const calls = [];
-  await recordSql([], async () => {
+  const calls = await recordSql([], async () => {
     await assert.rejects(
       sessionStore.getSessionById({ sessionId: 'session-1' }, readyDeps()),
       (err) => err.code === 'NOT_FOUND',
     );
   });
   assert.equal(calls.length, 0);
+});
+
+test('mocked SQL store session can be validated by ownership with SQL UTC DATETIME expiry', async () => {
+  let saved;
+  await recordSql(
+    [
+      { rows: [sessionRow({ expires_at: '2099-01-01 00:00:00.000' })] },
+      { rows: [] },
+    ],
+    async () => {
+      saved = await sessionStore.getSessionById({
+        sessionId: 'session-1',
+        siteId: 'site-1',
+        ticketKey: 'PI-1',
+        ownerAccountId: 'alice',
+      }, readyDeps());
+    },
+  );
+
+  assert.equal(saved.expiresAt, '2099-01-01 00:00:00.000');
+  assert.deepEqual(
+    checkSessionOwnership(saved, { accountId: 'alice', siteId: 'site-1', ticketKey: 'PI-1' }),
+    { ok: true, data: { isOwner: true } },
+  );
+});
+
+test('mocked SQL store session with missing expiry fails closed in ownership validation', async () => {
+  const row = sessionRow();
+  delete row.expires_at;
+
+  let saved;
+  await recordSql(
+    [
+      { rows: [row] },
+      { rows: [] },
+    ],
+    async () => {
+      saved = await sessionStore.getSessionById({
+        sessionId: 'session-1',
+        siteId: 'site-1',
+        ticketKey: 'PI-1',
+        ownerAccountId: 'alice',
+      }, readyDeps());
+    },
+  );
+
+  assert.equal(saved.expiresAt, undefined);
+  assert.equal(
+    checkSessionOwnership(saved, { accountId: 'alice', siteId: 'site-1', ticketKey: 'PI-1' }).ok,
+    false,
+  );
 });
 
 test('session updates are scoped by identity, lifecycle and expected version', async () => {

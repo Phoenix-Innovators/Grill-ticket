@@ -788,6 +788,43 @@ test('owner can retrieve a session with a future expiration date', async () => {
   assert.ok(result.data.question);
 });
 
+test('owner can retrieve and modify a session with SQL UTC DATETIME expiration', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+  const { started, view } = await startSession(call);
+  const sessionId = started.data.sessionId;
+
+  store.sessions.get(sessionId).expiresAt = '2099-01-01 00:00:00.000';
+
+  const read = await call('session.get', { sessionId });
+  assert.equal(read.ok, true);
+  assert.ok(read.data.question);
+
+  const answered = await call('session.answer', {
+    sessionId,
+    questionId: view.question.id,
+    answer: 'A',
+    version: view.version,
+  });
+
+  assert.equal(answered.ok, true);
+  assert.equal(answered.data.version, view.version + 1);
+});
+
+test('owner cannot retrieve a session with expired SQL UTC DATETIME expiration', async () => {
+  const { as, store } = setup();
+  const call = as('alice');
+  const { started } = await startSession(call);
+  const sessionId = started.data.sessionId;
+
+  store.sessions.get(sessionId).expiresAt = '2000-01-01 00:00:00.000';
+
+  const result = await call('session.get', { sessionId });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'NOT_FOUND');
+});
+
 // SEC-04: runtime restricted-source revalidation and protected draft/job access.
 
 const securedSetup = ({ permission = { ok: true, data: { canEdit: true } }, revalidateSources } = {}) => {
@@ -813,15 +850,45 @@ test('session.get, session.answer and criteria.getDraft recheck Jira permission 
   const call = as('alice');
   const { started, view } = await startSession(call);
   const sessionId = started.data.sessionId;
-  const before = stats();
 
-  await call('session.get', { sessionId });
-  await call('session.answer', { sessionId, questionId: view.question.id, answer: 'Yes', version: view.version });
-  await call('criteria.getDraft').catch(() => {});
-  const after = stats();
+  const beforeGet = stats();
+  const got = await call('session.get', { sessionId });
+  const afterGet = stats();
+  assert.equal(got.ok, true);
+  assert.equal(got.data.id, sessionId);
+  assert.equal(afterGet.canEditIssueCalls, beforeGet.canEditIssueCalls + 1);
+  assert.equal(afterGet.sourceChecks, beforeGet.sourceChecks + 1);
 
-  assert.ok(after.canEditIssueCalls > before.canEditIssueCalls);
-  assert.ok(after.sourceChecks > before.sourceChecks);
+  const beforeAnswer = stats();
+  const answered = await call('session.answer', {
+    sessionId,
+    questionId: view.question.id,
+    answer: 'Yes',
+    version: view.version,
+  });
+  const afterAnswer = stats();
+  assert.equal(answered.ok, true);
+  assert.equal(answered.data.version, view.version + 1);
+  assert.equal(afterAnswer.canEditIssueCalls, beforeAnswer.canEditIssueCalls + 1);
+  assert.equal(afterAnswer.sourceChecks, beforeAnswer.sourceChecks + 1);
+
+  const drafted = await call('criteria.draft', { sessionId, requestId: 'r-draft' });
+  assert.equal(drafted.ok, true);
+  assert.ok(drafted.data.jobId);
+
+  const beforeDraftRead = stats();
+  const draft = await call('criteria.getDraft', { sessionId });
+  const afterDraftRead = stats();
+  assert.equal(draft.ok, true);
+  assert.equal(draft.data.sessionId, sessionId);
+  assert.deepEqual(draft.data.criteria, [
+    { id: 'c1', text: 'The user can request a model recommendation from the ticket.', sourceIds: [] },
+    { id: 'c2', text: 'The app explains the recommendation using capability and cost information.', sourceIds: [] },
+    { id: 'c3', text: 'When information is missing, the app names the gap instead of inventing a reason.', sourceIds: [] },
+  ]);
+  assert.deepEqual(draft.data.openDecisions, [{ id: 'd1', text: 'Decide how to handle unavailable models.' }]);
+  assert.equal(afterDraftRead.canEditIssueCalls, beforeDraftRead.canEditIssueCalls + 1);
+  assert.equal(afterDraftRead.sourceChecks, beforeDraftRead.sourceChecks + 1);
 });
 
 test('revoked Jira access blocks reads and writes after a session was started', async () => {
@@ -865,18 +932,45 @@ test('restricted-source revalidation failure blocks protected operations without
   });
   const call = as('alice');
   const { started } = await startSession(call);
-  const originalVersion = (await call('session.get', { sessionId: started.data.sessionId })).data.version;
+  const sessionId = started.data.sessionId;
+  const originalVersion = (await call('session.get', { sessionId })).data.version;
+
+  const drafted = await call('criteria.draft', { sessionId, requestId: 'r-draft' });
+  assert.equal(drafted.ok, true);
+  const beforeDenied = await call('criteria.getDraft', { sessionId });
+  assert.equal(beforeDenied.ok, true);
+  assert.equal(beforeDenied.data.sessionId, sessionId);
+  assert.deepEqual(beforeDenied.data.criteria, [
+    { id: 'c1', text: 'The user can request a model recommendation from the ticket.', sourceIds: [] },
+    { id: 'c2', text: 'The app explains the recommendation using capability and cost information.', sourceIds: [] },
+    { id: 'c3', text: 'When information is missing, the app names the gap instead of inventing a reason.', sourceIds: [] },
+  ]);
+  assert.deepEqual(beforeDenied.data.openDecisions, [{ id: 'd1', text: 'Decide how to handle unavailable models.' }]);
+
   verify = false;
 
-  const blocked = await call('criteria.draft', { sessionId: started.data.sessionId });
+  const blocked = await call('criteria.draft', { sessionId });
   assert.equal(blocked.error.code, 'ACCESS_DENIED');
   assert.equal(blocked.data, undefined);
-  assert.equal((await call('session.get', { sessionId: started.data.sessionId })).error.code, 'ACCESS_DENIED');
+  assert.equal((await call('session.get', { sessionId })).error.code, 'ACCESS_DENIED');
+
+  const deniedDraft = await call('criteria.getDraft', { sessionId });
+  assert.equal(deniedDraft.ok, false);
+  assert.equal(deniedDraft.error.code, 'ACCESS_DENIED');
+  assert.equal(deniedDraft.data, undefined);
+  assert.equal('criteria' in deniedDraft, false);
+  assert.equal('openDecisions' in deniedDraft, false);
+  assert.equal('sessionId' in deniedDraft, false);
+
   assert.equal((await call('job.status', { jobId: started.data.jobId })).error.code, 'ACCESS_DENIED');
-  assert.equal(drafts.rows.length, 0);
+  assert.equal(drafts.rows.length, 1);
 
   verify = true;
-  assert.equal((await call('session.get', { sessionId: started.data.sessionId })).data.version, originalVersion);
+  const restored = await call('criteria.getDraft', { sessionId });
+  assert.equal(restored.ok, true);
+  assert.deepEqual(restored.data, beforeDenied.data);
+  assert.equal((await call('session.get', { sessionId })).data.version, originalVersion);
+  assert.equal(drafts.rows.length, 1);
 });
 
 test('cross-site, cross-ticket and cross-owner draft and job access returns NOT_FOUND', async () => {
