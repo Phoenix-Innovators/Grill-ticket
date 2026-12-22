@@ -9,6 +9,56 @@ export const createFakeStore = () => {
   const copy = (s) => JSON.parse(JSON.stringify(s));
 
   // SEC-04: Mirror database session lifecycle restrictions.
+  // Parse expiration using strict UTC rules consistent with src/permissions/sessionOwnership.mjs.
+  // Accepts Date objects, ISO UTC timestamps ending in Z, and SQL UTC DATETIME strings.
+  // Missing/malformed/ambiguous/invalid-calendar/expired values are unavailable.
+  const ISO_UTC_TIMESTAMP = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?Z$/;
+  const SQL_UTC_TIMESTAMP = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?$/;
+  const parseUtcTimestamp = (value) => {
+    if (value instanceof Date) {
+      const time = value.getTime();
+      return Number.isFinite(time) ? time : null;
+    }
+    if (typeof value !== 'string') {
+      return null;
+    }
+    const match = ISO_UTC_TIMESTAMP.exec(value) || SQL_UTC_TIMESTAMP.exec(value);
+    if (!match) {
+      return null;
+    }
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const hour = Number(match[4]);
+    const minute = Number(match[5]);
+    const second = Number(match[6]);
+    const millisecond = match[7] ? Number(match[7].padEnd(3, '0')) : 0;
+    if (
+      month < 1 || month > 12 ||
+      day < 1 || day > 31 ||
+      hour < 0 || hour > 23 ||
+      minute < 0 || minute > 59 ||
+      second < 0 || second > 59 ||
+      millisecond < 0 || millisecond > 999
+    ) {
+      return null;
+    }
+    const time = Date.UTC(year, month - 1, day, hour, minute, second, millisecond);
+    const parsed = new Date(time);
+    if (
+      parsed.getUTCFullYear() !== year ||
+      parsed.getUTCMonth() !== month - 1 ||
+      parsed.getUTCDate() !== day ||
+      parsed.getUTCHours() !== hour ||
+      parsed.getUTCMinutes() !== minute ||
+      parsed.getUTCSeconds() !== second ||
+      parsed.getUTCMilliseconds() !== millisecond
+    ) {
+      return null;
+    }
+    return time;
+  };
+
   const isAvailable = (session) => {
     if (!session || session.deletedAt !== null) {
       return false;
@@ -16,8 +66,8 @@ export const createFakeStore = () => {
     if (session.expiresAt === null) {
       return true;
     }
-    const expiresAt = new Date(session.expiresAt).getTime();
-    return Number.isFinite(expiresAt) && expiresAt > Date.now();
+    const expiresAt = parseUtcTimestamp(session.expiresAt);
+    return expiresAt !== null && expiresAt > Date.now();
   };
 
   return {
@@ -151,7 +201,7 @@ export const setup = ({
   let counter = 0;
   const accessFor = typeof access === 'function' ? access : () => access;
   const defaultCanEditIssue = async (context) => {
-    const result = accessFor(context.accountId);
+    const result = await accessFor(context.accountId);
     if (result?.canView === true && result?.canEdit === true) {
       return { ok: true, data: { canEdit: true } };
     }

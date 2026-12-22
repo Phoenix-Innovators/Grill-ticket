@@ -405,10 +405,7 @@ test('denies panel access when site identity is missing', async () => {
 
 test('denies session start when permissions are not explicit booleans', async () => {
   const { as, store } = setup({
-    access: {
-      canView: true,
-      canEdit: 'true'
-    }
+    canEditIssue: async () => ({ ok: true, data: { canEdit: 'true' } })
   });
 
   const result = await as('alice')(
@@ -421,19 +418,54 @@ test('denies session start when permissions are not explicit booleans', async ()
   assert.equal(store.sessions.size, 0);
 });
 
-test('denies session start when permission response is missing', async () => {
-  const { as, store } = setup({
-    access: null
-  });
+test('denies session start when permission response is missing or malformed', async () => {
+  for (const canEditIssue of [
+    async () => null,
+    async () => undefined,
+    async () => ({}),
+    async () => ({ ok: true }),
+    async () => ({ ok: true, data: {} }),
+    async () => ({ ok: false }),
+  ]) {
+    const { as, store } = setup({ canEditIssue });
+    const result = await as('alice')(
+      'session.start',
+      { requestId: 'r1' }
+    );
 
-  const result = await as('alice')(
-    'session.start',
-    { requestId: 'r1' }
-  );
+    assert.equal(result.ok, false);
+    assert.equal(result.error.code, 'ACCESS_DENIED');
+    assert.equal(result.data, undefined);
+    assert.equal(store.sessions.size, 0);
+  }
 
-  assert.equal(result.ok, false);
-  assert.equal(result.error.code, 'ACCESS_DENIED');
-  assert.equal(store.sessions.size, 0);
+  // Preserve legacy fake-helper coverage: missing access fixture is denied.
+  const legacy = setup({ access: null }).as('alice');
+  const legacyResult = await legacy('session.start', { requestId: 'r1' });
+  assert.equal(legacyResult.ok, false);
+  assert.equal(legacyResult.error.code, 'ACCESS_DENIED');
+  assert.equal(legacyResult.data, undefined);
+});
+
+test('default permission helper supports async access callbacks and preserves object behavior', async () => {
+  const asyncAllowed = setup({ access: async () => ({ canView: true, canEdit: true }) }).as('alice');
+  const started = await asyncAllowed('session.start', { requestId: 'r1' });
+  assert.equal(started.ok, true);
+
+  const asyncDenied = setup({ access: async () => ({ canView: true, canEdit: false }) }).as('alice');
+  const denied = await asyncDenied('session.start', { requestId: 'r1' });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.error.code, 'ACCESS_DENIED');
+
+  const asyncMalformed = setup({ access: async () => ({ canView: true, canEdit: 'true' }) }).as('alice');
+  const malformed = await asyncMalformed('session.start', { requestId: 'r1' });
+  assert.equal(malformed.ok, false);
+  assert.equal(malformed.error.code, 'ACCESS_DENIED');
+
+  const syncObject = setup({ access: { canView: true, canEdit: true } }).as('alice');
+  const syncStarted = await syncObject('panel.open');
+  assert.equal(syncStarted.ok, true);
+  assert.equal(syncStarted.data.canEdit, true);
 });
 
 
@@ -461,6 +493,96 @@ test('owner cannot retrieve an expired session', async () => {
   assert.equal(result.ok, false);
   assert.equal(result.error.code, 'NOT_FOUND');
   assert.equal(result.data, undefined);
+});
+
+test('expired session access uses strict UTC boundary semantics across timezones', async () => {
+  const RealDate = Date;
+  const fixedNow = Date.parse('2026-06-15T12:00:00.000Z');
+  class FixedDate extends RealDate {
+    constructor(...args) {
+      if (args.length === 0) {
+        super(fixedNow);
+        return;
+      }
+      super(...args);
+    }
+    static now() {
+      return fixedNow;
+    }
+  }
+  FixedDate.parse = RealDate.parse;
+  FixedDate.UTC = RealDate.UTC;
+  globalThis.Date = FixedDate;
+  try {
+    for (const { offsetMs, expectedOk } of [
+      { offsetMs: -1, expectedOk: false }, // now-1ms => expired
+      { offsetMs: 0, expectedOk: false },  // now => expired (<= now)
+      { offsetMs: 1, expectedOk: true },   // now+1ms => valid
+    ]) {
+      const { as, store } = setup();
+      const call = as('alice');
+      const started = await call('session.start', { requestId: `r-${offsetMs}` });
+      assert.equal(started.ok, true);
+      const sessionId = started.data.sessionId;
+      const boundary = new RealDate(fixedNow + offsetMs).toISOString().replace('T', ' ').replace('Z', '');
+
+      store.sessions.get(sessionId).expiresAt = boundary; // SQL UTC DATETIME (no Z)
+      const result = await call('session.get', { sessionId });
+      assert.equal(result.ok, expectedOk, `offset ${offsetMs}ms should be ${expectedOk ? 'allowed' : 'denied'}`);
+      if (!expectedOk) {
+        assert.equal(result.error.code, 'NOT_FOUND');
+        assert.equal(result.data, undefined);
+      } else {
+        assert.equal(result.data.id, sessionId);
+      }
+    }
+
+    // Malformed/ambiguous/non-UTC/missing expiration values remain unavailable.
+    for (const expiresAt of [
+      'invalid-date',
+      '2026-02-30 00:00:00.000',
+      '2026-06-15T12:00:01', // missing Z (ambiguous)
+      '2026-06-15 12:00:01+00:00',
+      '06/15/2026 12:00:01',
+      12345,
+      {},
+      undefined,
+    ]) {
+      const { as, store } = setup();
+      const call = as('alice');
+      const started = await call('session.start', { requestId: `r-bad-${String(expiresAt)}` });
+      const sessionId = started.data.sessionId;
+      store.sessions.get(sessionId).expiresAt = expiresAt;
+      const result = await call('session.get', { sessionId });
+      assert.equal(result.ok, false);
+      assert.equal(result.error.code, 'NOT_FOUND');
+      assert.equal(result.data, undefined);
+    }
+
+    // Valid SQL UTC without milliseconds is still accepted (strict UTC shape).
+    {
+      const { as, store } = setup();
+      const call = as('alice');
+      const started = await call('session.start', { requestId: 'r-sql-no-ms' });
+      const sessionId = started.data.sessionId;
+      store.sessions.get(sessionId).expiresAt = '2026-06-15 12:00:01';
+      const result = await call('session.get', { sessionId });
+      assert.equal(result.ok, true);
+    }
+
+    // Explicit null means no expiration.
+    {
+      const { as, store } = setup();
+      const call = as('alice');
+      const started = await call('session.start', { requestId: 'r-null-exp' });
+      const sessionId = started.data.sessionId;
+      store.sessions.get(sessionId).expiresAt = null;
+      const result = await call('session.get', { sessionId });
+      assert.equal(result.ok, true);
+    }
+  } finally {
+    globalThis.Date = RealDate;
+  }
 });
 
 
@@ -838,7 +960,31 @@ test('expired or deleted parent session blocks draft and job access', async () =
 });
 
 test('malformed trusted context blocks job and draft operations before data access', async () => {
-  const { handlers, store } = setup();
+  const { handlers, store, jobs, drafts } = setup();
+  const counts = {
+    findActiveOrPausedSession: 0,
+    findLatestSession: 0,
+    getSessionById: 0,
+    createSession: 0,
+    updateSessionWithVersion: 0,
+    getJob: 0,
+    createSucceededJob: 0,
+    saveDraft: 0,
+    getLatestDraft: 0,
+  };
+  for (const name of ['findActiveOrPausedSession', 'findLatestSession', 'getSessionById', 'createSession', 'updateSessionWithVersion']) {
+    const original = store[name].bind(store);
+    store[name] = async (...args) => { counts[name] += 1; return original(...args); };
+  }
+  for (const name of ['getJob', 'createSucceededJob']) {
+    const original = jobs[name].bind(jobs);
+    jobs[name] = async (...args) => { counts[name] += 1; return original(...args); };
+  }
+  for (const name of ['saveDraft', 'getLatestDraft']) {
+    const original = drafts[name].bind(drafts);
+    drafts[name] = async (...args) => { counts[name] += 1; return original(...args); };
+  }
+
   const badContexts = [
     { accountId: 'alice', cloudId: '', extension: { issue: { key: 'PI-1' } } },
     { cloudId: 'site-1', extension: { issue: { key: 'PI-1' } } },
@@ -850,9 +996,22 @@ test('malformed trusted context blocks job and draft operations before data acce
       const result = await handlers[operation]({ context, payload: { jobId: 'id-1', sessionId: 'id-1' } });
       assert.equal(result.error.code, 'ACCESS_DENIED');
       assert.equal(result.data, undefined);
+      assert.deepEqual(counts, {
+        findActiveOrPausedSession: 0,
+        findLatestSession: 0,
+        getSessionById: 0,
+        createSession: 0,
+        updateSessionWithVersion: 0,
+        getJob: 0,
+        createSucceededJob: 0,
+        saveDraft: 0,
+        getLatestDraft: 0,
+      });
     }
   }
   assert.equal(store.sessions.size, 0);
+  assert.equal(jobs.jobs.size, 0);
+  assert.equal(drafts.rows.length, 0);
 });
 
 test('missing authorization dependencies deny session access and block changes', async () => {
