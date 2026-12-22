@@ -33,6 +33,29 @@ test('all failures look the same', () => {
   assert.deepEqual(fromJiraRead(failed('ACCESS_DENIED')), fromJiraRead(failed('SOURCE_UNAVAILABLE')));
 });
 
+test('Jira not connected -> not_connected, with only type and status (#162)', () => {
+  const r = fromJiraRead(failed('NOT_CONNECTED'));
+  assert.deepEqual(r, { id: undefined, type: 'jira_issue', status: 'not_connected' });
+  for (const field of ['id', 'version', 'title', 'url', 'content', 'truncated']) assert.equal(r[field], undefined);
+  // Missing, no-access and errors still look the same.
+  assert.equal(fromJiraRead(failed('ACCESS_DENIED')).status, 'unavailable');
+  assert.equal(fromJiraRead(failed('SOURCE_UNAVAILABLE')).status, 'unavailable');
+});
+
+test('a real not-connected read flows through to not_connected', async () => {
+  const { createJiraIssueReader } = await import('../src/resolvers/source-access.mjs');
+  const api = {
+    asUser: () => ({
+      requestJira: async () => {
+        throw Object.assign(new Error('grant'), { name: 'NEEDS_AUTHENTICATION_ERR' });
+      },
+    }),
+  };
+  const read = createJiraIssueReader(api, (strings, ...values) => String.raw(strings, ...values));
+  const context = { accountId: 'user-1', installContext: 'ari:install', extension: { issue: { key: 'TEST-1' } } };
+  assert.equal(fromJiraRead(await read(context)).status, 'not_connected');
+});
+
 test('nothing read -> not_checked', () => {
   assert.equal(fromJiraRead(undefined).status, 'not_checked');
 });

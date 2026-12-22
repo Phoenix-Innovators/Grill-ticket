@@ -65,7 +65,7 @@ export const CriteriaResults = ({ call, onBack }) => {
     );
 
     const renderEmpty = () => {
-        if (!canEdit) return <Text>No results yet. The ticket's author can create them from a Grill session.</Text>;
+        if (!canEdit) return <Text>Grill session results are private. Only the person who ran the Grill session can see them.</Text>;
         if (!sessionId) return <Text>Start a Grill session first. Results are written from your answers.</Text>;
         return busy ? null : <Text>No results yet.</Text>;
     };

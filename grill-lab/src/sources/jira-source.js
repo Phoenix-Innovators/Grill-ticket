@@ -15,7 +15,12 @@ export function fromJiraRead(result) {
     }
     return record;
   }
-  // Every failure becomes unavailable, so a restricted ticket's existence isn't revealed.
+  // Jira isn't connected for this user yet (no Forge user grant, #162). This is per user,
+  // not per ticket, so it reveals nothing about the ticket.
+  if (result.error?.code === 'NOT_CONNECTED') {
+    return createSourceRecord({ type: TYPE, status: 'not_connected' });
+  }
+  // Every other failure becomes unavailable, so a restricted ticket's existence isn't revealed.
   return createSourceRecord({ type: TYPE, status: 'unavailable' });
 }
 

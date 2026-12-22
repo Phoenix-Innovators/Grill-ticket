@@ -64,6 +64,7 @@ Failure:
 | `NOT_FOUND` | Missing, expired, or not yours. Same answer for all three | No |
 | `CONFLICT` | A newer version exists | After comparing |
 | `SOURCE_UNAVAILABLE` | A source could not be read | Yes |
+| `NOT_CONNECTED` | The user hasn't allowed Grill Lab to access Jira yet (no Forge user grant, #162). Per user, so it reveals nothing about the ticket | After allowing access |
 | `AI_LIMIT_REACHED` | Usage or spending limit | Later |
 | `AI_FAILED` | AI failed or its output was rejected | If offered |
 | `AI_UNCONFIRMED` | Timed out; outcome unknown | No automatic retry |
@@ -77,7 +78,7 @@ States: `queued`, `running`, `succeeded`, `failed`, `unconfirmed`.
 
 1. Save the job record, then queue it.
 2. The worker checks the job, access, limits and deletion marker before calling the AI.
-3. It validates the output against [ai-response.schema.json](ai-response.schema.json) and the extra checks, then saves it.
+3. It validates the output against [ai-response.schema.json](../grill-lab/src/ai/ai-response.schema.json) and the extra checks, then saves it.
 4. The screen calls `job.status` until the job finishes. The app keeps its own job record.
 
 ## Operations
@@ -89,26 +90,27 @@ Every operation uses the ticket and user from `context`. All can return `ACCESS_
 | Operation | Who | Input | Checks | Returns | Main errors |
 | --- | --- | --- | --- | --- | --- |
 | `panel.open` | view | none | Access, then saved work | session and job summary, approved criteria, canEdit | ACCESS_DENIED |
-| `sources.check` | view | none | Each source with the user's own access | source list with status | ACCESS_DENIED |
+| `sources.check` | view | none | Each source with the user's own access | source list with status | ACCESS_DENIED, NOT_CONNECTED |
 
 ### Grill session
 
 | Operation | Who | Input | Checks | Returns | Main errors |
 | --- | --- | --- | --- | --- | --- |
 | `session.start` | edit | requestId | Starts a session, or resumes the existing active or paused one | jobId, sessionId | AI_LIMIT_REACHED |
-| `session.get` | owner of the work | sessionId | Access rechecked | status, current question, answered, skipped, clarity, version | NOT_FOUND |
+| `session.get` | owner of the work | sessionId | Access rechecked | status (`active`, `paused` or `complete`), current question with its `why`, answered questions with their text and answer, skipped questions, clarity, version | NOT_FOUND |
 | `session.answer` | owner of the work | sessionId, questionId, answer, version, requestId | Answer not empty, version current | jobId for next question | CONFLICT, INVALID_INPUT |
 | `session.skip` | owner of the work | sessionId, questionId, version, requestId | Question stays unresolved | jobId for next question | CONFLICT |
 | `session.revisit` | owner of the work | sessionId, questionId, version | Question belongs to session | question and previous answer | NOT_FOUND, CONFLICT |
-| `session.followUp` | owner of the work | sessionId, questionId, text, requestId | Does not count as an answer | jobId | AI_LIMIT_REACHED |
-| `session.pause` | owner of the work | sessionId, version | Also used to end a session; work is kept | status | CONFLICT |
+| `session.followUp` (v2) | owner of the work | sessionId, questionId, text, requestId | Does not count as an answer | jobId | AI_LIMIT_REACHED |
+| `session.pause` | owner of the work | sessionId, version | Also used to end a session; work is kept | status, version | CONFLICT |
+| `session.finish` | owner of the work | sessionId, version, requestId | Open questions become skipped; status becomes `complete` and nothing can change after | status, version | CONFLICT |
 
 ### Criteria
 
 | Operation | Who | Input | Checks | Returns | Main errors |
 | --- | --- | --- | --- | --- | --- |
 | `criteria.draft` | edit, own session | sessionId, requestId | Allowed at any point. Private sources and restricted comments are kept out of shared draft text | jobId | AI_LIMIT_REACHED |
-| `criteria.getDraft` | owner of the work | none | Access rechecked | private draft | NOT_FOUND |
+| `criteria.getDraft` | owner of the work | sessionId (optional; else the latest session) | Access rechecked | private draft | NOT_FOUND |
 | `criteria.saveDraft` | owner of the work | criteria, openDecisions, version | Text not empty, version current | new draft version | CONFLICT, INVALID_INPUT |
 | `criteria.approve` | edit | draftVersion, baseApprovedVersion, requestId | Edit access rechecked on the server, no newer approval, exact text and open decisions stored, guidance marked outdated | approved version | NOT_ALLOWED, CONFLICT, SAVE_FAILED |
 | `criteria.history` | view | none | Access | approved versions | ACCESS_DENIED |
@@ -147,7 +149,7 @@ For building screens without a backend. All data is made up.
 `session.get`
 
 ```json
-{"ok": true, "data": {"id": "gs-1", "status": "active", "version": 4, "question": {"id": "q3", "text": "Who can export?"}, "answered": [{"id": "q1", "answer": "A CSV file"}], "skipped": [{"id": "q2", "text": "Row limit?"}], "clarity": [{"area": "goal", "state": "clear"}]}}
+{"ok": true, "data": {"id": "gs-1", "status": "active", "version": 4, "question": {"id": "q3", "text": "Who can export?", "why": "Export rights change who sees customer data."}, "answered": [{"id": "q1", "text": "What format?", "answer": "A CSV file"}], "skipped": [{"id": "q2", "text": "Row limit?"}], "clarity": [{"area": "goal", "state": "clear"}]}}
 ```
 
 `session.answer`
@@ -178,6 +180,12 @@ For building screens without a backend. All data is made up.
 
 ```json
 {"ok": true, "data": {"status": "paused", "version": 7}, "nextRequestId": "req-2"}
+```
+
+`session.finish`
+
+```json
+{"ok": true, "data": {"status": "complete", "version": 8}, "nextRequestId": "req-2"}
 ```
 
 `criteria.draft`

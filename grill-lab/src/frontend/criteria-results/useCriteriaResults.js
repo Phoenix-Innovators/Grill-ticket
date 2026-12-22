@@ -56,8 +56,15 @@ export const useCriteriaResults = (call, { pollMs = 1000, maxPolls = 90 } = {}) 
         try {
             await work();
         } catch (caught) {
+            const screenError = toScreenError(caught);
+            // Access was refused: hide the saved results, so nothing private stays on screen (#118).
+            if (screenError.code === 'ACCESS_DENIED') {
+                setResults(null);
+                setCanEdit(false);
+                setPhase('blocked');
+            }
             // A failure while writing results is a 'write' failure, even when it happened while opening.
-      setError({ ...toScreenError(caught), action: caught?.action === 'write' ? 'write' : action });
+            setError({ ...screenError, action: caught?.action === 'write' ? 'write' : action });
         } finally {
             locked.current = false;
             setBusy(null);
@@ -68,7 +75,8 @@ export const useCriteriaResults = (call, { pollMs = 1000, maxPolls = 90 } = {}) 
         setBusy({ action: 'write', message: 'Writing results from your answers' });
         const { jobId } = await send('criteria.draft', { sessionId: forSessionId, requestId: requestId.current });
         await waitForJob(jobId);
-        setResults(await send('criteria.getDraft'));
+        // Read the draft of the session that was just used, not whichever session is newest.
+        setResults(await send('criteria.getDraft', { sessionId: forSessionId }));
     };
 
     const open = () =>
