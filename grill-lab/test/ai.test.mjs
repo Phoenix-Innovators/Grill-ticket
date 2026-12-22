@@ -299,6 +299,14 @@ test('callModel: a timeout does not fall back to Cloudflare', async () => {
     assert.equal(fake.calls.length, 1);
 });
 
+test('callModel: missing Cloudflare values do not fall back', async () => {
+    const fake = fakeFetch([{ status: 429, ok: false }, modelAnswer(JSON.stringify(goodReply))]);
+    const cloudflare = { apiToken: undefined, accountId: undefined };
+    const result = await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', cloudflare, fetchFn: fake.fetchFn });
+    assert.deepEqual(result, { ok: false, code: 'AI_LIMIT_REACHED' });
+    assert.equal(fake.calls.length, 1);
+});
+
 test('callModel: a cut-off reply is retried', async () => {
     const fake = fakeFetch([modelAnswer(JSON.stringify(goodReply), 'length'), modelAnswer(JSON.stringify(goodReply))]);
     const result = await callModel({ instructions: 'Test instructions.', request, apiKey: 'test-key', fetchFn: fake.fetchFn });

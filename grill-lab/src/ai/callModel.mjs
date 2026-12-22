@@ -94,7 +94,7 @@ export async function callModel({ instructions, request, apiKey, cloudflare, fet
         timeoutMs,
     });
 
-    if (result.code !== 'AI_LIMIT_REACHED' || !cloudflare) {
+    if (result.code !== 'AI_LIMIT_REACHED' || !cloudflare || !cloudflare.accountId || !cloudflare.apiToken) {
         return result;
     }
 
