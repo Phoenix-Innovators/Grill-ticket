@@ -188,7 +188,12 @@ All environments installed on the site read the same real Jira data, so take car
 
 ## Environment settings
 - **`PANEL_TITLE`** (optional): set in the shell before deploy/tunnel to label a personal environment (see above). Declared in `manifest.yml` with default `Grill Lab`.
-- **Encrypted Forge variables** (optional, advanced): synthetic external AI tests may use provider keys set with `forge variables set --encrypt` per environment. Names and handling are in [SEC-02](https://github.com/Phoenix-Innovators/Grill-ticket/blob/main/docs/sec-02-data-protection.md). Never commit values.
+- **`AI_ENABLED`** (optional): `true` turns on the real AI for the Grill session. Anything else, or unset, keeps the fixed placeholder questions and criteria. `forge variables set -e yourname AI_ENABLED true`
+- **AI provider keys** (needed when `AI_ENABLED` is `true`; always set with `--encrypt`):
+  - `OPENROUTER_API_KEY`: main provider.
+  - `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`: fallback when OpenRouter is busy. Without them, the fallback is skipped.
+
+  Example: `forge variables set -e yourname --encrypt OPENROUTER_API_KEY` (you'll be prompted for the value). Variables apply after the next `forge deploy`. Handling rules are in [SEC-02](https://github.com/Phoenix-Innovators/Grill-ticket/blob/main/docs/sec-02-data-protection.md). Never commit values.
 
 Never commit `.env`, `*.pem` or `*.key` files. The root `.gitignore` already blocks them.
 
