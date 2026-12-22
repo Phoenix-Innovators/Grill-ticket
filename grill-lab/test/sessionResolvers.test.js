@@ -24,7 +24,7 @@ test('every operation the screen uses is registered', () => {
 test('panel.open returns canEdit and no session before one is started', async () => {
   const call = setup().as('alice');
   const opened = await call('panel.open');
-  assert.deepEqual(opened.data, { canEdit: true, session: null, aiMode: false });
+  assert.deepEqual(opened.data, { canEdit: true, session: null, aiMode: false, aiRealTickets: false });
   assert.ok(opened.nextRequestId);
 });
 
@@ -117,7 +117,7 @@ test('a user without edit access cannot start, read or change a session', async 
   const { as } = setup({ access: (id) => (id === 'viewer' ? { canView: true, canEdit: false } : { canView: true, canEdit: true }) });
   const { started } = await startSession(as('alice'));
   const viewer = as('viewer');
-  assert.deepEqual((await viewer('panel.open')).data, { canEdit: false, session: null, aiMode: false });
+  assert.deepEqual((await viewer('panel.open')).data, { canEdit: false, session: null, aiMode: false, aiRealTickets: false });
   assert.equal((await viewer('session.start', { requestId: 'r1' })).error.code, 'ACCESS_DENIED');
   assert.equal((await viewer('session.get', { sessionId: started.data.sessionId })).error.code, 'ACCESS_DENIED');
 });

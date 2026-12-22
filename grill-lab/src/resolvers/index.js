@@ -14,6 +14,7 @@ export const readJiraIssueSource = createJiraIssueReader(api, route);
 resolver.define('sources.check', (request) => checkSources(request, readJiraIssueSource));
 
 registerSessionResolvers(resolver, {
+  readTicket: readJiraIssueSource,
   checkTicketAccess: createTicketAccessChecker(api, route),
   canEditIssue: createIssuePermissionChecker(api, route),
   revalidateSources: createSourceRevalidator({ listSources: listAssociatedSourceIds }),
