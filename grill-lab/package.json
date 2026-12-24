@@ -14,13 +14,13 @@
     "react-test-renderer": "^18.2.0"
   },
   "dependencies": {
-    "@forge/api": "8.6.0",
-    "@forge/bridge": "7.5.0",
-    "@forge/events": "^3.0.12",
-    "@forge/kvs": "^2.1.4",
-    "@forge/react": "12.6.1",
+    "@forge/api": "8.6.1",
+    "@forge/bridge": "7.5.1",
+    "@forge/events": "^3.0.13",
+    "@forge/kvs": "^2.1.5",
+    "@forge/react": "12.6.2",
     "@forge/resolver": "2.0.2",
-    "@forge/sql": "^4.0.12",
+    "@forge/sql": "^4.0.13",
     "ajv": "^8.20.0",
     "react": "^18.2.0"
   }
